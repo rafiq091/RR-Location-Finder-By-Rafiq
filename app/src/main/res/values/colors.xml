@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tactical_bg">#0F172A</color>
+    <color name="tactical_surface">#1E293B</color>
+    <color name="tactical_emerald">#10B981</color>
+    <color name="tactical_amber">#F59E0B</color>
+</resources>

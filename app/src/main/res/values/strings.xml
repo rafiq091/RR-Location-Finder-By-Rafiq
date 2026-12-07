@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Location Finder RR, 1 Sig Bn</string>
+    <string name="nav_link">Link</string>
+    <string name="nav_location">Location</string>
+    <string name="nav_converter">GR Conv</string>
+    <string name="nav_compass">Compass</string>
+    <string name="status_offline_ready">OFFLINE • WGS84</string>
+    <string name="outside_bd_bounds">OUTSIDE BD BOUNDS (20.34°–26.64°N, 88.01°–92.68°E)</string>
+    <string name="inside_bd_bounds">BD SECTOR VERIFIED</string>
+    <string name="cd_swap_terminals">Swap Terminal A and Terminal B</string>
+    <string name="cd_use_gps">Use current GPS location</string>
+    <string name="cd_copy_value">Copy coordinate to clipboard</string>
+    <string name="cd_compass_dial">360 degree tactical compass dial</string>
+    <string name="cd_bubble_level">2-axis bullseye spirit level</string>
+</resources>

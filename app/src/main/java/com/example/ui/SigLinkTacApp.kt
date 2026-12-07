@@ -1,0 +1,349 @@
+package com.example.ui
+
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Transform
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.GpsFixed
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Transform
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.hardware.LocationFixState
+import com.example.ui.screens.CompassLevelScreen
+import com.example.ui.screens.ConverterScreen
+import com.example.ui.screens.LinkPlannerScreen
+import com.example.ui.screens.MyLocationScreen
+import com.example.ui.theme.TacticalAmber
+import com.example.ui.theme.TacticalEmerald
+import com.example.ui.theme.TacticalEmeraldDark
+import com.example.ui.theme.TacticalSlate700
+import com.example.ui.theme.TacticalSlate800
+import com.example.ui.theme.TacticalSlate900
+import com.example.ui.theme.TacticalSlate950
+
+@Composable
+fun SigLinkTacApp(
+    viewModel: TacticalViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val savedStations by viewModel.savedStations.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    var pendingTerminalTarget = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            viewModel.requestGpsFix(pendingTerminalTarget.value)
+        } else {
+            Toast.makeText(context, "Location permission denied", Toast.LENGTH_SHORT).show()
+        }
+        pendingTerminalTarget.value = null
+    }
+
+    fun triggerGps(assignToTerminal: String? = null) {
+        if (viewModel.hasLocationPermission()) {
+            viewModel.requestGpsFix(assignToTerminal)
+        } else {
+            pendingTerminalTarget.value = assignToTerminal
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
+    BackHandler(enabled = uiState.currentTab != TacticalTab.LINK_PLANNER) {
+        viewModel.selectTab(TacticalTab.LINK_PLANNER)
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TacticalSlate900)
+    ) {
+        val useRail = maxWidth >= 700.dp
+
+        if (useRail) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                NavigationRail(
+                    containerColor = TacticalSlate950,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    TacticalTab.entries.forEach { tab ->
+                        val selected = uiState.currentTab == tab
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { viewModel.selectTab(tab) },
+                            icon = { TabIcon(tab = tab, selected = selected) },
+                            label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = TacticalEmerald,
+                                selectedTextColor = TacticalEmerald,
+                                indicatorColor = TacticalEmeraldDark,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    TacticalTopHeader(uiState = uiState)
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Box(modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                            ActiveTabContent(
+                                uiState = uiState,
+                                savedStations = savedStations,
+                                viewModel = viewModel,
+                                onTriggerGps = ::triggerGps
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Scaffold(
+                containerColor = TacticalSlate900,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = { TacticalTopHeader(uiState = uiState) },
+                bottomBar = {
+                    NavigationBar(
+                        containerColor = TacticalSlate950,
+                        windowInsets = WindowInsets.navigationBars,
+                        tonalElevation = 0.dp
+                    ) {
+                        TacticalTab.entries.forEach { tab ->
+                            val selected = uiState.currentTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(tab) },
+                                icon = { TabIcon(tab = tab, selected = selected) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = TacticalEmerald,
+                                    selectedTextColor = TacticalEmerald,
+                                    indicatorColor = TacticalEmeraldDark,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    ActiveTabContent(
+                        uiState = uiState,
+                        savedStations = savedStations,
+                        viewModel = viewModel,
+                        onTriggerGps = ::triggerGps
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveTabContent(
+    uiState: TacticalUiState,
+    savedStations: List<com.example.data.StationProfileEntity>,
+    viewModel: TacticalViewModel,
+    onTriggerGps: (String?) -> Unit
+) {
+    when (uiState.currentTab) {
+        TacticalTab.LINK_PLANNER -> LinkPlannerScreen(
+            uiState = uiState,
+            savedStations = savedStations,
+            onUpdateTerminalLatLon = viewModel::updateTerminalLatLon,
+            onEnableManualSideA = viewModel::enableManualSideA,
+            onUseGpsForTerminal = { isA -> onTriggerGps(if (isA) "A" else "B") },
+            onSwapTerminals = viewModel::swapTerminals,
+            onSaveStation = { name, latLon, notes ->
+                viewModel.saveStation(name, latLon, null, notes)
+            },
+            onLoadStationToTerminal = { isA, station ->
+                viewModel.setTerminalCoordinate(isA, com.example.geodesy.LatLon(station.latitude, station.longitude))
+            },
+            onDeleteStation = viewModel::deleteStation,
+            onLockBearingInCompass = { deg ->
+                viewModel.lockTargetBearing(deg, navigateToCompass = true)
+            },
+            onBuildShareMessage = viewModel::buildTacticalShareMessage
+        )
+        TacticalTab.MY_LOCATION -> MyLocationScreen(
+            uiState = uiState,
+            onRequestGpsFix = { onTriggerGps(null) },
+            onStopGpsTracking = viewModel::stopGpsTracking,
+            onUpdateCallsign = viewModel::updateCustomStationCallsign,
+            onBuildShareMessage = viewModel::buildTacticalShareMessage,
+            onSendToTerminal = { isA, latLon ->
+                viewModel.setTerminalCoordinate(isA, latLon)
+                viewModel.selectTab(TacticalTab.LINK_PLANNER)
+            },
+            onSaveStation = viewModel::saveStation
+        )
+        TacticalTab.CONVERTER -> ConverterScreen(
+            uiState = uiState,
+            onFormatChange = viewModel::setConverterFormat,
+            onMgrsFieldsChange = viewModel::updateMgrsFields,
+            onRawInputChange = viewModel::updateConverterRawInput,
+            onFillFromGps = viewModel::populateConverterFromGps,
+            onSendToTerminal = { isA, latLon ->
+                viewModel.setTerminalCoordinate(isA, latLon)
+                viewModel.selectTab(TacticalTab.LINK_PLANNER)
+            }
+        )
+        TacticalTab.COMPASS -> CompassLevelScreen(
+            uiState = uiState,
+            onTargetBearingInputChange = viewModel::updateTargetBearingInput,
+            onToggleUnitMils = viewModel::toggleTargetBearingUnit,
+            onLockBearing = { deg -> viewModel.lockTargetBearing(deg, navigateToCompass = false) },
+            onToggleSoundAlert = viewModel::toggleSoundAlert
+        )
+    }
+}
+
+@Composable
+private fun TacticalTopHeader(uiState: TacticalUiState) {
+    Surface(
+        color = TacticalSlate950,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.statusBarsPadding()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(TacticalEmerald)
+                    )
+                    Column {
+                        Text(
+                            text = "LOCATION FINDER RR",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "1 SIG BN • OFFLINE • 45Q/46Q & BTM",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                val gpsFix = uiState.locationFixState as? LocationFixState.Fix
+                Surface(
+                    color = if (gpsFix != null) TacticalEmeraldDark else TacticalSlate800,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (gpsFix != null) TacticalEmerald.copy(alpha = 0.7f) else TacticalSlate700
+                    )
+                ) {
+                    Text(
+                        text = if (gpsFix != null) {
+                            "GPS ±${gpsFix.accuracyMeters?.toInt() ?: 0}m"
+                        } else if (uiState.locationFixState is LocationFixState.Acquiring) {
+                            "GPS SEEK"
+                        } else {
+                            "OFFLINE"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (gpsFix != null) TacticalEmerald else TacticalAmber,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+            }
+            HorizontalDivider(color = TacticalSlate700)
+        }
+    }
+}
+
+@Composable
+private fun TabIcon(tab: TacticalTab, selected: Boolean) {
+    val icon = when (tab) {
+        TacticalTab.LINK_PLANNER -> if (selected) Icons.Filled.Radar else Icons.Outlined.Radar
+        TacticalTab.MY_LOCATION -> if (selected) Icons.Filled.GpsFixed else Icons.Outlined.GpsFixed
+        TacticalTab.CONVERTER -> if (selected) Icons.Filled.Transform else Icons.Outlined.Transform
+        TacticalTab.COMPASS -> if (selected) Icons.Filled.Explore else Icons.Outlined.Explore
+    }
+    Icon(imageVector = icon, contentDescription = tab.label)
+}
