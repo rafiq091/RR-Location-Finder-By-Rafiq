@@ -54,13 +54,13 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Rename APK for distribution
-        run: cp app/build/outputs/apk/debug/app-debug.apk Location-Finder-RR-1-Sig-Bn.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk RR-Location-Finder.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Location-Finder-RR-1-Sig-Bn-APK
-          path: Location-Finder-RR-1-Sig-Bn.apk
+          name: RR-Location-Finder-APK
+          path: RR-Location-Finder.apk
           if-no-files-found: error
 
       - name: Publish APK to GitHub Releases
@@ -68,11 +68,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE="${VERSION_CODE:-1}"
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          RELEASE_TITLE="RR Location Finder v${VERSION_NAME}"
+          RELEASE_NOTES="Version ${VERSION_NAME} (Build ${VERSION_CODE}) — Tap RR-Location-Finder.apk below to download and install the latest update."
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest Location-Finder-RR-1-Sig-Bn.apk --clobber
+            gh release upload latest RR-Location-Finder.apk --clobber
+            gh release edit latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES"
           else
-            gh release create latest Location-Finder-RR-1-Sig-Bn.apk \
-              --title "Location Finder RR, 1 Sig Bn (APK)" \
-              --notes "Offline Android APK build for Android 7.0+ devices." \
+            gh release create latest RR-Location-Finder.apk \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES" \
               --latest
           fi

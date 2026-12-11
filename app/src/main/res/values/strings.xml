@@ -1,15 +1,35 @@
 <resources>
-    <string name="app_name">Location Finder RR, 1 Sig Bn</string>
+    <string name="app_name">RR Location Finder</string>
     <string name="nav_link">Link</string>
     <string name="nav_location">Location</string>
     <string name="nav_converter">GR Conv</string>
     <string name="nav_compass">Compass</string>
     <string name="status_offline_ready">OFFLINE • WGS84</string>
     <string name="outside_bd_bounds">OUTSIDE BD BOUNDS (20.34°–26.64°N, 88.01°–92.68°E)</string>
-    <string name="inside_bd_bounds">BD SECTOR VERIFIED</string>
+    <string name="inside_bd_bounds">WITHIN BD GRID</string>
     <string name="cd_swap_terminals">Swap Terminal A and Terminal B</string>
     <string name="cd_use_gps">Use current GPS location</string>
     <string name="cd_copy_value">Copy coordinate to clipboard</string>
     <string name="cd_compass_dial">360 degree tactical compass dial</string>
     <string name="cd_bubble_level">2-axis bullseye spirit level</string>
+    <string name="cd_app_logo">RR Location Finder Logo</string>
+    <string name="cd_about_app">About RR Location Finder</string>
+    <string name="developed_by_rafiq">Developed by Rafiq</string>
+    <string name="copyright_footer">© 2026 Developed by Rafiq</string>
+    <string name="copyright_full">© 2026 Developed by Rafiq. All Rights Reserved.</string>
+    <string name="about_description">Offline radio-link distance, forward &amp; back bearing, elevation profile, GPS location sharing, BD Topo GR &amp; Map Sheet converter, and digital compass.</string>
+    <string name="about_version_format">Version %1$s</string>
+    <string name="action_close">Close</string>
+    <string name="privacy_policy_title">Privacy Policy</string>
+    <string name="privacy_policy_updated">Last updated: December 2026</string>
+    <string name="privacy_policy_body">RR Location Finder is developed by Rafiq as an independent mapping and coordinate conversion utility. We are not affiliated with any government or military organization.\n\n1. Location Data\nApproximate and precise GPS location permissions are requested only when you tap a location button. Coordinates are processed directly on your device to calculate distance, bearing, Grid Reference (GR), and 1:50,000 Map Sheet numbers. We do not collect, track, store, or sell your location on developer servers.\n\n2. Optional Internet Features\nCore calculations, GR conversion, and the compass work offline. When you tap View Elevation, the coordinates you entered are sent to Open-Meteo (with Open-Elevation fallback) strictly to fetch terrain height. When you tap View in Map, standard map tiles are loaded from Esri World Imagery.\n\n3. Local Storage\nSaved station profiles are stored locally on your device only. You can delete any saved station or clear app data at any time.\n\n4. Device Sensors\nCompass and spirit level features use your device magnetometer, accelerometer, and vibration motor locally on your device. No sensor data leaves your phone.\n\n5. Sharing &amp; External Apps\nChoosing Send Location or View in Google Map opens your device\'s SMS, sharing, or maps app with the coordinates you selected.\n\n6. Contact\nIf you have questions about this Privacy Policy, contact: rafiq.it091@gmail.com</string>
+    <string name="update_check_button">Check for Update</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You are on the latest version (v%1$s)</string>
+    <string name="update_not_found">No public release found (make GitHub repo Public)</string>
+    <string name="update_network_error">Unable to check update. Check internet connection.</string>
+    <string name="update_available_title">Update Available</string>
+    <string name="update_version_transition">v%1$s  →  v%2$s</string>
+    <string name="update_download_button">Download Update</string>
+    <string name="update_later_button">Later</string>
 </resources>

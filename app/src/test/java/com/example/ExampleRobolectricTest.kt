@@ -3,14 +3,18 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.SigLinkTacApp
 import com.example.ui.theme.SigLinkTacTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,20 +29,48 @@ class ExampleRobolectricTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `app_name matches Location Finder RR, 1 Sig Bn`() {
+    fun `app_name matches RR Location Finder`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("Location Finder RR, 1 Sig Bn", appName)
+        assertEquals("RR Location Finder", appName)
     }
 
     @Test
-    fun `link planner calculates distance from Side A and Side B lat lon and switches tabs`() {
+    fun `link planner calculates distance without midpoint, shows clean header, and opens satellite map`() {
         composeTestRule.setContent {
             SigLinkTacTheme {
-                SigLinkTacApp()
+                SigLinkTacApp(enableAutoUpdateCheck = false)
             }
         }
+        composeTestRule.mainClock.advanceTimeBy(2500L)
         composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("RR Location Finder").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("copyright_footer").assertIsDisplayed()
+        composeTestRule.onNodeWithText("© 2026 Developed by Rafiq").assertIsDisplayed()
+
+        // Verify header Info button opens About dialog, Check for Update button, Privacy Policy, and closes cleanly
+        composeTestRule.onNodeWithTag("btn_about_info").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("about_app_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Developed by Rafiq").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_check_update").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_open_privacy_policy").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("privacy_policy_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_close_privacy_policy").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_close_about_dialog").performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(
+            composeTestRule.onAllNodesWithText("OFFLINE", substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
+        assertTrue(
+            composeTestRule.onAllNodesWithText("45Q/46Q", substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
 
         composeTestRule.onNodeWithTag("terminal_a_lat_input")
             .performTextReplacement("23.810331")
@@ -57,10 +89,56 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("link_result_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("link_distance_km").assertIsDisplayed()
+        assertTrue(
+            composeTestRule.onAllNodesWithText("RELAY MIDPOINT", substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
+
+        composeTestRule.onNodeWithTag("link_planner_list").performScrollToIndex(2)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_view_in_map").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("satellite_map_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_close_satellite_map").performClick()
+        composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("nav_tab_converter").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("converter_mgrs_zone_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("converter_menu_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("converter_gr_logo").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_mode_latlon_to_gr").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_mode_gr_to_latlon").performScrollTo().assertIsDisplayed()
+
+        // Test Mode 1: LATITUDE & LONGITUDE TO GR
+        composeTestRule.onNodeWithTag("btn_mode_latlon_to_gr").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("converter_lat_input")
+            .performScrollTo()
+            .performTextReplacement("25.763743333333")
+        composeTestRule.onNodeWithTag("converter_lon_input")
+            .performScrollTo()
+            .performTextReplacement("89.217341666666")
+        composeTestRule.onNodeWithTag("btn_show_gr_map_sheet").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("converter_result_gr_text").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("GR: 218495").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Map Sheet: 78 G/1").performScrollTo().assertIsDisplayed()
+
+        // Back to menu & Test Mode 2: GR TO LATITUDE & LONGITUDE
+        composeTestRule.onNodeWithTag("converter_back_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_mode_gr_to_latlon").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("converter_map_sheet_input")
+            .performScrollTo()
+            .performTextReplacement("78 G/1")
+        composeTestRule.onNodeWithTag("converter_gr_input")
+            .performScrollTo()
+            .performTextReplacement("218495")
+        composeTestRule.onNodeWithTag("btn_show_lat_lon").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("25.76", substring = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("89.21", substring = true).performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("nav_tab_compass").performClick()
         composeTestRule.waitForIdle()

@@ -95,4 +95,42 @@ class GeodesyEngineTest {
         assertFalse(BangladeshBounds.isWithinBangladesh(28.6139, 77.2090)) // Delhi
         assertFalse(BangladeshBounds.isWithinBangladesh(1.3521, 103.8198)) // Singapore
     }
+
+    @Test
+    fun `geodesic path sampling includes exact endpoints and intermediate points`() {
+        val a = LatLon(25.763436, 89.217594)
+        val b = LatLon(25.688618, 89.253450)
+        val pts = GeodesyEngine.sampleGeodesicPath(a, b, segments = 10)
+        assertEquals(11, pts.size)
+        assertEquals(a.lat, pts.first().lat, 1e-6)
+        assertEquals(a.lon, pts.first().lon, 1e-6)
+        assertEquals(b.lat, pts.last().lat, 1e-6)
+        assertEquals(b.lon, pts.last().lon, 1e-6)
+        assertTrue(pts[5].lat in b.lat..a.lat)
+    }
+
+    @Test
+    fun `BD 6-digit topo GR and 1_50k map sheet match reference`() {
+        assertEquals("218495", GeodesyEngine.latLonToTopoGr6(25.763743333333, 89.217341666666))
+        assertEquals("78 G/1", GeodesyEngine.latLonToMapSheet(25.763743333333, 89.217341666666))
+        assertEquals("79 I/5", GeodesyEngine.latLonToMapSheet(23.810331, 90.412518))
+    }
+
+    @Test
+    fun `reverse 1_50k map sheet and 6-digit topo GR convert back to LatLon`() {
+        val rangpurRef = LatLon(25.763743333333, 89.217341666666)
+        val decoded = GeodesyEngine.mapSheetAndGrToLatLon("78 G/1", "218495")
+        assertNotNull("Failed to decode 78 G/1 + 218495", decoded)
+        val errMeters = GeodesyEngine.haversineMeters(rangpurRef, decoded!!)
+        assertTrue("Reverse GR round-trip error too large: $errMeters m", errMeters < 100.0)
+        assertEquals("218495", GeodesyEngine.latLonToTopoGr6(decoded.lat, decoded.lon))
+
+        val dhaka = LatLon(23.810331, 90.412518)
+        val dhakaSheet = GeodesyEngine.latLonToMapSheet(dhaka.lat, dhaka.lon)
+        val dhakaGr6 = GeodesyEngine.latLonToTopoGr6(dhaka.lat, dhaka.lon)
+        val dhakaDecoded = GeodesyEngine.mapSheetAndGrToLatLon(dhakaSheet, dhakaGr6)
+        assertNotNull(dhakaDecoded)
+        val dhakaErr = GeodesyEngine.haversineMeters(dhaka, dhakaDecoded!!)
+        assertTrue("Dhaka reverse GR error too large: $dhakaErr m", dhakaErr < 100.0)
+    }
 }

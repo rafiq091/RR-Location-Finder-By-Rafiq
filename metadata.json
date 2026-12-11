@@ -1,6 +1,6 @@
 {
-  "name": "Location Finder RR, 1 Sig Bn",
-  "description": "Offline tactical location finder, aerial radio link distance, forward/back bearing (degrees & mils), GPS SMS sharing, elevation, Bangladesh MGRS/UTM & BTM converter, and 360-degree compass & spirit level for 1 Sig Bn.",
+  "name": "RR Location Finder",
+  "description": "Offline tactical location finder, aerial radio link distance, forward/back bearing (degrees & mils), GPS SMS sharing, elevation, Bangladesh MGRS/UTM & BTM converter, and 360-degree compass & spirit level.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

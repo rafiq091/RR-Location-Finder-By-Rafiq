@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,331 +18,956 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Transform
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.geodesy.LatLon
-import com.example.hardware.LocationFixState
-import com.example.ui.ConverterInputFormat
+import com.example.ui.ConverterResultUi
+import com.example.ui.ConverterScreenMode
 import com.example.ui.TacticalUiState
-import com.example.ui.components.BangladeshBoundsBanner
-import com.example.ui.components.CopyableReadoutRow
 import com.example.ui.components.TacticalPanelCard
-import com.example.ui.components.TacticalSectionHeader
-import com.example.ui.components.TacticalSegmentedRow
+import com.example.ui.components.copyToClipboard
 import com.example.ui.theme.TacticalAmber
 import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.TacticalEmerald
+import com.example.ui.theme.TacticalEmeraldDark
 import com.example.ui.theme.TacticalRed
 import com.example.ui.theme.TacticalSlate700
+import com.example.ui.theme.TacticalSlate800
 import com.example.ui.theme.TacticalSlate950
 import java.util.Locale
 
 @Composable
 fun ConverterScreen(
     uiState: TacticalUiState,
-    onFormatChange: (ConverterInputFormat) -> Unit,
-    onMgrsFieldsChange: (zone: String?, squareId: String?, digits: String?) -> Unit,
-    onRawInputChange: (String) -> Unit,
-    onFillFromGps: () -> Unit,
+    onModeChange: (ConverterScreenMode) -> Unit,
+    onLatLonChange: (lat: String, lon: String) -> Unit,
+    onShowGrAndMapSheet: () -> Unit,
+    onRequestOwnLocation: () -> Unit,
+    onMapSheetAndGrChange: (mapSheet: String, gr: String) -> Unit,
+    onShowLatLonFromGr: () -> Unit,
     onSendToTerminal: (isA: Boolean, latLon: LatLon) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val hasGps = uiState.locationFixState is LocationFixState.Fix
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    BackHandler(enabled = uiState.converterMode != ConverterScreenMode.MENU) {
+        onModeChange(ConverterScreenMode.MENU)
+    }
+
+    when (uiState.converterMode) {
+        ConverterScreenMode.MENU -> {
+            ConverterModeMenu(
+                onSelectLatLonToGr = { onModeChange(ConverterScreenMode.LAT_LON_TO_GR) },
+                onSelectGrToLatLon = { onModeChange(ConverterScreenMode.GR_TO_LAT_LON) },
+                modifier = modifier
+            )
+        }
+        ConverterScreenMode.LAT_LON_TO_GR -> {
+            LatLonToGrScreen(
+                uiState = uiState,
+                onBack = { onModeChange(ConverterScreenMode.MENU) },
+                onLatLonChange = onLatLonChange,
+                onShowGrAndMapSheet = onShowGrAndMapSheet,
+                onOwnLocation = onRequestOwnLocation,
+                onSendLocation = { res -> shareConvertedLocation(context, res) },
+                onOpenGoogleMap = { res -> openInGoogleMaps(context, res) },
+                onSendToTerminal = onSendToTerminal,
+                modifier = modifier
+            )
+        }
+        ConverterScreenMode.GR_TO_LAT_LON -> {
+            GrToLatLonScreen(
+                uiState = uiState,
+                onBack = { onModeChange(ConverterScreenMode.MENU) },
+                onMapSheetAndGrChange = onMapSheetAndGrChange,
+                onShowLatLon = onShowLatLonFromGr,
+                onSendLocation = { res -> shareConvertedLocation(context, res) },
+                onOpenGoogleMap = { res -> openInGoogleMaps(context, res) },
+                onSendToTerminal = onSendToTerminal,
+                modifier = modifier
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConverterModeMenu(
+    onSelectLatLonToGr: () -> Unit,
+    onSelectGrToLatLon: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .testTag("converter_menu_screen"),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        item {
-            TacticalPanelCard(borderColor = TacticalCyan.copy(alpha = 0.5f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GrConverterEmblem(
+                modifier = Modifier
+                    .size(108.dp)
+                    .testTag("converter_gr_logo")
+            )
+            Text(
+                text = "COORDINATE & GR CONVERTER",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TacticalEmerald,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "BD Topo 6-Digit GR & 1:50,000 Map Sheet",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Button(
+            onClick = onSelectLatLonToGr,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = TacticalEmeraldDark,
+                contentColor = TacticalEmerald
+            ),
+            border = BorderStroke(1.5.dp, TacticalEmerald.copy(alpha = 0.85f)),
+            shape = RoundedCornerShape(14.dp),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .testTag("btn_mode_latlon_to_gr")
+        ) {
+            Text(
+                text = "LATITUDE & LONGITUDE\nTO GR",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Button(
+            onClick = onSelectGrToLatLon,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = TacticalSlate800,
+                contentColor = TacticalAmber
+            ),
+            border = BorderStroke(1.5.dp, TacticalAmber.copy(alpha = 0.75f)),
+            shape = RoundedCornerShape(14.dp),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .testTag("btn_mode_gr_to_latlon")
+        ) {
+            Text(
+                text = "GR TO\nLATITUDE & LONGITUDE",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = TacticalAmber,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun LatLonToGrScreen(
+    uiState: TacticalUiState,
+    onBack: () -> Unit,
+    onLatLonChange: (lat: String, lon: String) -> Unit,
+    onShowGrAndMapSheet: () -> Unit,
+    onOwnLocation: () -> Unit,
+    onSendLocation: (ConverterResultUi?) -> Unit,
+    onOpenGoogleMap: (ConverterResultUi?) -> Unit,
+    onSendToTerminal: (isA: Boolean, latLon: LatLon) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val res = uiState.converterResult
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("converter_latlon_to_gr_screen"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ConverterModeHeader(
+            title = "LATITUDE & LONGITUDE TO GR",
+            accentColor = TacticalEmerald,
+            onBack = onBack
+        )
+
+        TacticalPanelCard(borderColor = TacticalEmerald.copy(alpha = 0.5f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "GR ↔ LAT/LON CONVERTER",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TacticalCyan
+                        text = "Latitude:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (hasGps) {
-                        OutlinedButton(
-                            onClick = onFillFromGps,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            border = BorderStroke(1.dp, TacticalEmerald.copy(alpha = 0.6f))
-                        ) {
-                            Icon(
-                                Icons.Default.MyLocation,
-                                contentDescription = null,
-                                tint = TacticalEmerald,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Fill GPS", style = MaterialTheme.typography.labelSmall, color = TacticalEmerald)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                TacticalSegmentedRow(
-                    items = ConverterInputFormat.entries,
-                    selectedItem = uiState.converterFormat,
-                    labelProvider = { it.label },
-                    onSelect = onFormatChange
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (uiState.converterFormat == ConverterInputFormat.MGRS_GR) {
-                    // Quick Bangladesh Zone presets
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf("45Q", "46Q", "45R", "46R").forEach { z ->
-                            val selected = uiState.converterZone.equals(z, ignoreCase = true)
-                            Surface(
-                                onClick = { onMgrsFieldsChange(z, null, null) },
-                                color = if (selected) TacticalEmerald.copy(alpha = 0.22f) else TacticalSlate950,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, if (selected) TacticalEmerald else TacticalSlate700),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = z,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) TacticalEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = uiState.converterZone,
-                            onValueChange = { onMgrsFieldsChange(it.uppercase(Locale.US), null, null) },
-                            label = { Text("Zone") },
-                            placeholder = { Text("46Q") },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.labelMedium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TacticalCyan,
-                                unfocusedBorderColor = TacticalSlate700,
-                                focusedContainerColor = TacticalSlate950,
-                                unfocusedContainerColor = TacticalSlate950
-                            ),
-                            modifier = Modifier
-                                .weight(0.9f)
-                                .testTag("converter_mgrs_zone_input")
-                        )
-                        OutlinedTextField(
-                            value = uiState.converterSquareId,
-                            onValueChange = { onMgrsFieldsChange(null, it.uppercase(Locale.US), null) },
-                            label = { Text("100km ID") },
-                            placeholder = { Text("BM") },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.labelMedium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TacticalCyan,
-                                unfocusedBorderColor = TacticalSlate700,
-                                focusedContainerColor = TacticalSlate950,
-                                unfocusedContainerColor = TacticalSlate950
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("converter_mgrs_square_input")
-                        )
-                        OutlinedTextField(
-                            value = uiState.converterGridDigits,
-                            onValueChange = { onMgrsFieldsChange(null, null, it) },
-                            label = { Text("E / N (6,8,10)") },
-                            placeholder = { Text("3648 3466") },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.labelMedium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TacticalCyan,
-                                unfocusedBorderColor = TacticalSlate700,
-                                focusedContainerColor = TacticalSlate950,
-                                unfocusedContainerColor = TacticalSlate950
-                            ),
-                            modifier = Modifier
-                                .weight(1.7f)
-                                .testTag("converter_mgrs_digits_input")
-                        )
-                    }
-                } else {
-                    val label = when (uiState.converterFormat) {
-                        ConverterInputFormat.BTM_GR -> "BTM Easting / Northing or BTM Grid"
-                        ConverterInputFormat.DECIMAL_DD -> "Decimal Degrees (Lat, Lon)"
-                        ConverterInputFormat.DMS -> "DMS (Deg° Min' Sec\" N/E)"
-                        ConverterInputFormat.MGRS_GR -> ""
-                    }
-                    val hint = when (uiState.converterFormat) {
-                        ConverterInputFormat.BTM_GR -> "e.g. E 542031 N 633452 or BTM-56 4203 3345"
-                        ConverterInputFormat.DECIMAL_DD -> "e.g. 23.810331, 90.412518"
-                        ConverterInputFormat.DMS -> "e.g. 23°48'37.2\"N, 90°24'45.1\"E"
-                        ConverterInputFormat.MGRS_GR -> ""
-                    }
                     OutlinedTextField(
-                        value = uiState.converterRawInput,
-                        onValueChange = onRawInputChange,
-                        label = { Text(label) },
-                        placeholder = { Text(hint) },
+                        value = uiState.converterLatInput,
+                        onValueChange = { onLatLonChange(it, uiState.converterLonInput) },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.labelMedium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = MaterialTheme.typography.titleMedium,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = TacticalCyan,
+                            focusedBorderColor = TacticalEmerald,
                             unfocusedBorderColor = TacticalSlate700,
                             focusedContainerColor = TacticalSlate950,
                             unfocusedContainerColor = TacticalSlate950
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("converter_raw_input")
+                            .testTag("converter_lat_input")
                     )
-                }
 
-                if (uiState.converterError != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = uiState.converterError,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TacticalRed
+                        text = "Longitude:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    OutlinedTextField(
+                        value = uiState.converterLonInput,
+                        onValueChange = { onLatLonChange(uiState.converterLatInput, it) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = MaterialTheme.typography.titleMedium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = TacticalEmerald,
+                            unfocusedBorderColor = TacticalSlate700,
+                            focusedContainerColor = TacticalSlate950,
+                            unfocusedContainerColor = TacticalSlate950
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("converter_lon_input")
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        color = TacticalSlate950,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (res != null) TacticalEmerald.copy(alpha = 0.65f) else TacticalSlate700
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("converter_result_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "GR: ${res?.topoGr6 ?: "—"}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (res != null) TacticalEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("converter_result_gr_text")
+                                )
+                                if (res != null) {
+                                    IconButton(
+                                        onClick = {
+                                            copyToClipboard(
+                                                context,
+                                                "GR & Map Sheet",
+                                                "GR: ${res.topoGr6}\nMap Sheet: ${res.mapSheet}"
+                                            )
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy GR and Map Sheet",
+                                            tint = TacticalEmerald,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Map Sheet: ${res?.mapSheet ?: "—"}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (res != null) TacticalAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("converter_result_sheet_text")
+                            )
+                            if (res != null) {
+                                Text(
+                                    text = "MGRS: ${res.mgrs.formatted8}  •  DMS: ${res.dmsStr}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TacticalCyan
+                                )
+                            }
+                        }
+                    }
+
+                    if (uiState.converterError != null) {
+                        Text(
+                            text = uiState.converterError,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TacticalRed,
+                            modifier = Modifier.testTag("converter_error_text")
+                        )
+                    }
                 }
             }
-        }
 
-        val res = uiState.converterResult
-        if (res != null) {
-            item {
-                TacticalPanelCard(
-                    containerColor = TacticalSlate950,
-                    borderColor = TacticalEmerald.copy(alpha = 0.6f),
-                    modifier = Modifier.testTag("converter_result_card")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onShowGrAndMapSheet()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TacticalEmerald,
+                        contentColor = Color(0xFF022C22)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("btn_show_gr_map_sheet")
                 ) {
-                    TacticalSectionHeader(
-                        title = "CONVERTED COORDINATES",
-                        badgeText = "UTM ${res.utm.zone}${res.utm.band}",
-                        badgeColor = TacticalEmerald
+                    Text(
+                        text = "SHOW GR & MAP SHEET",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    BangladeshBoundsBanner(isOutside = res.isOutsideBangladesh)
-                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CopyableReadoutRow("DECIMAL DEGREES (WGS84)", res.decimalStr, TacticalEmerald)
-                        CopyableReadoutRow("DMS FORMAT", res.dmsStr)
-                        CopyableReadoutRow(
-                            "UTM (WGS84 ZONE ${res.utm.zone}${res.utm.band})",
-                            String.format(Locale.US, "E %.1f m  N %.1f m", res.utm.easting, res.utm.northing),
-                            TacticalCyan
-                        )
-                        CopyableReadoutRow("MGRS 6-DIGIT (100m)", res.mgrs.formatted6, TacticalAmber)
-                        CopyableReadoutRow("MGRS 8-DIGIT (10m)", res.mgrs.formatted8, TacticalEmerald)
-                        CopyableReadoutRow("MGRS 10-DIGIT (1m)", res.mgrs.formatted10, TacticalCyan)
-                        CopyableReadoutRow(
-                            "BTM (EPSG:3106 GULSHAN 303)",
-                            "${res.btm.formatted6}  |  ${res.btm.formatted8}  |  ${res.btm.formatted10}"
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Button(
                         onClick = {
-                            val latStr = String.format(Locale.US, "%.6f", res.latLon.lat)
-                            val lonStr = String.format(Locale.US, "%.6f", res.latLon.lon)
-                            val uri = Uri.parse("geo:$latStr,$lonStr?q=$latStr,$lonStr(${Uri.encode(res.mgrs.formatted8)})")
-                            val mapIntent = Intent(Intent.ACTION_VIEW, uri)
-                            runCatching { context.startActivity(mapIntent) }.onFailure {
-                                val webIntent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://maps.google.com/?q=$latStr,$lonStr")
-                                )
-                                context.startActivity(webIntent)
-                            }
+                            focusManager.clearFocus()
+                            onOwnLocation()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = TacticalEmerald),
-                        modifier = Modifier.fillMaxWidth()
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TacticalEmeraldDark,
+                            contentColor = TacticalEmerald
+                        ),
+                        border = BorderStroke(1.dp, TacticalEmerald.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp)
+                            .testTag("btn_converter_own_location")
                     ) {
-                        Icon(Icons.Default.Map, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("OPEN ON GOOGLE MAPS", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "OWN LOCATION",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Button(
+                        onClick = { onSendLocation(res) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TacticalSlate800,
+                            contentColor = TacticalAmber
+                        ),
+                        border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp)
+                            .testTag("btn_converter_send_location")
+                    ) {
+                        Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "SEND LOCATION",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { onOpenGoogleMap(res) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TacticalSlate800,
+                        contentColor = TacticalCyan
+                    ),
+                    border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("btn_converter_google_map")
+                ) {
+                    Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "VIEW IN GOOGLE MAP",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                if (res != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = { onSendToTerminal(true, res.latLon) },
-                            modifier = Modifier.weight(1f)
+                            border = BorderStroke(1.dp, TacticalEmerald.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_converter_set_a")
                         ) {
-                            Text("Send to Term A", style = MaterialTheme.typography.labelSmall)
+                            Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Set Term A", style = MaterialTheme.typography.labelSmall)
                         }
                         OutlinedButton(
                             onClick = { onSendToTerminal(false, res.latLon) },
-                            modifier = Modifier.weight(1f)
+                            border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_converter_set_b")
                         ) {
-                            Text("Send to Term B", style = MaterialTheme.typography.labelSmall)
+                            Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Set Term B", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
-        } else {
-            item {
-                TacticalPanelCard {
-                    Column(
+    }
+}
+
+@Composable
+private fun GrToLatLonScreen(
+    uiState: TacticalUiState,
+    onBack: () -> Unit,
+    onMapSheetAndGrChange: (mapSheet: String, gr: String) -> Unit,
+    onShowLatLon: () -> Unit,
+    onSendLocation: (ConverterResultUi?) -> Unit,
+    onOpenGoogleMap: (ConverterResultUi?) -> Unit,
+    onSendToTerminal: (isA: Boolean, latLon: LatLon) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val res = uiState.converterResult
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("converter_gr_to_latlon_screen"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ConverterModeHeader(
+            title = "GR TO LATITUDE & LONGITUDE",
+            accentColor = TacticalAmber,
+            onBack = onBack
+        )
+
+        TacticalPanelCard(borderColor = TacticalAmber.copy(alpha = 0.5f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Map Sheet:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    OutlinedTextField(
+                        value = uiState.converterMapSheetInput,
+                        onValueChange = { onMapSheetAndGrChange(it.uppercase(Locale.US), uiState.converterGrInput) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = TacticalAmber,
+                            unfocusedBorderColor = TacticalSlate700,
+                            focusedContainerColor = TacticalSlate950,
+                            unfocusedContainerColor = TacticalSlate950
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .testTag("converter_map_sheet_input")
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "GR:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    OutlinedTextField(
+                        value = uiState.converterGrInput,
+                        onValueChange = { onMapSheetAndGrChange(uiState.converterMapSheetInput, it.uppercase(Locale.US)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = TacticalAmber,
+                            unfocusedBorderColor = TacticalSlate700,
+                            focusedContainerColor = TacticalSlate950,
+                            unfocusedContainerColor = TacticalSlate950
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("converter_gr_input")
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        color = TacticalSlate950,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (res != null) TacticalEmerald.copy(alpha = 0.65f) else TacticalSlate700
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("converter_result_card")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Transform,
-                            contentDescription = null,
-                            tint = TacticalCyan,
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Offline Bangladesh & Global Geodesy", style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Latitude: ${res?.let { String.format(Locale.US, "%.6f", it.latLon.lat) } ?: "—"}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (res != null) TacticalEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("converter_result_lat_text")
+                                )
+                                if (res != null) {
+                                    IconButton(
+                                        onClick = {
+                                            copyToClipboard(context, "Latitude / Longitude", res.decimalStr)
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Latitude and Longitude",
+                                            tint = TacticalEmerald,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Longitude: ${res?.let { String.format(Locale.US, "%.6f", it.latLon.lon) } ?: "—"}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (res != null) TacticalAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("converter_result_lon_text")
+                            )
+                            if (res != null) {
+                                Text(
+                                    text = "DMS: ${res.dmsStr}  •  MGRS: ${res.mgrs.formatted8}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TacticalCyan
+                                )
+                            }
+                        }
+                    }
+
+                    if (uiState.converterError != null) {
                         Text(
-                            text = "Supports UTM Zones 45Q/46Q/45R/46R, 6/8/10-digit MGRS, EPSG:3106 BTM, Decimal Degrees, and DMS.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = uiState.converterError,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TacticalRed,
+                            modifier = Modifier.testTag("converter_error_text")
                         )
                     }
                 }
             }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onShowLatLon()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TacticalEmerald,
+                        contentColor = Color(0xFF022C22)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("btn_show_lat_lon")
+                ) {
+                    Text(
+                        text = "SHOW LATITUDE & LONGITUDE",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (res != null) {
+                                copyToClipboard(context, "Latitude / Longitude", res.decimalStr)
+                            } else {
+                                Toast.makeText(context, "Enter Map Sheet & GR first", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TacticalSlate800,
+                            contentColor = TacticalEmerald
+                        ),
+                        border = BorderStroke(1.dp, TacticalEmerald.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp)
+                            .testTag("btn_converter_copy_latlon")
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "COPY LAT / LON",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Button(
+                        onClick = { onSendLocation(res) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TacticalSlate800,
+                            contentColor = TacticalAmber
+                        ),
+                        border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp)
+                            .testTag("btn_converter_send_location")
+                    ) {
+                        Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "SEND LOCATION",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { onOpenGoogleMap(res) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TacticalSlate800,
+                        contentColor = TacticalCyan
+                    ),
+                    border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("btn_converter_google_map")
+                ) {
+                    Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "VIEW IN GOOGLE MAP",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                if (res != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSendToTerminal(true, res.latLon) },
+                            border = BorderStroke(1.dp, TacticalEmerald.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_converter_set_a")
+                        ) {
+                            Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Set Term A", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = { onSendToTerminal(false, res.latLon) },
+                            border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_converter_set_b")
+                        ) {
+                            Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Set Term B", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+    }
+}
+
+@Composable
+private fun ConverterModeHeader(
+    title: String,
+    accentColor: Color,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("converter_back_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back to GR Converter menu",
+                tint = accentColor
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun GrConverterEmblem(modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h * 0.46f
+            val r = minOf(w, h) * 0.42f
+
+            // Deep-navy circular badge matching app branding
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF132A52), Color(0xFF0B1731), TacticalSlate950),
+                    center = Offset(cx, cy * 0.85f),
+                    radius = r
+                ),
+                radius = r,
+                center = Offset(cx, cy)
+            )
+
+            // Clipped orthographic topographic map grid
+            val circleClip = Path().apply {
+                addOval(Rect(cx - r, cy - r, cx + r, cy + r))
+            }
+            clipPath(circleClip) {
+                val step = r * 0.42f
+                val gridColor = TacticalCyan.copy(alpha = 0.24f)
+                val gridStroke = 1.dp.toPx()
+                for (i in -2..2) {
+                    val x = cx + i * step
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(x, cy - r),
+                        end = Offset(x, cy + r),
+                        strokeWidth = gridStroke
+                    )
+                    val y = cy + i * step
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(cx - r, y),
+                        end = Offset(cx + r, y),
+                        strokeWidth = gridStroke
+                    )
+                }
+
+                // Highlighted target grid cell
+                drawRect(
+                    color = TacticalEmerald.copy(alpha = 0.20f),
+                    topLeft = Offset(cx - step * 0.5f, cy - step * 0.5f),
+                    size = Size(step, step)
+                )
+                drawRect(
+                    color = TacticalEmerald.copy(alpha = 0.78f),
+                    topLeft = Offset(cx - step * 0.5f, cy - step * 0.5f),
+                    size = Size(step, step),
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+            }
+
+            // Outer cyan-to-emerald gradient bezel ring
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = listOf(TacticalCyan, TacticalEmerald)
+                ),
+                radius = r,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2.6.dp.toPx())
+            )
+
+            // Crosshair reticle ticks around target cell
+            val tickInner = r * 0.36f
+            val tickOuter = r * 0.62f
+            val tickStroke = 2.dp.toPx()
+            drawLine(TacticalCyan, Offset(cx, cy - tickOuter), Offset(cx, cy - tickInner), tickStroke, StrokeCap.Round)
+            drawLine(TacticalCyan, Offset(cx, cy + tickInner), Offset(cx, cy + tickOuter), tickStroke, StrokeCap.Round)
+            drawLine(TacticalCyan, Offset(cx - tickOuter, cy), Offset(cx - tickInner, cy), tickStroke, StrokeCap.Round)
+            drawLine(TacticalCyan, Offset(cx + tickInner, cy), Offset(cx + tickOuter, cy), tickStroke, StrokeCap.Round)
+
+            // Location pin indicator dot at center
+            drawCircle(
+                color = TacticalEmerald,
+                radius = r * 0.14f,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                color = Color.White,
+                radius = r * 0.055f,
+                center = Offset(cx, cy)
+            )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        // Bottom pill badge showing bidirectional GR conversion
+        Surface(
+            color = Color(0xFF0B1731),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.2.dp, TacticalEmerald),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Text(
+                text = "GR ⇄ °",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                fontWeight = FontWeight.ExtraBold,
+                color = TacticalAmber,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+private fun shareConvertedLocation(context: Context, res: ConverterResultUi?) {
+    if (res == null) {
+        Toast.makeText(context, "Enter valid coordinates first", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val latStr = String.format(Locale.US, "%.6f", res.latLon.lat)
+    val lonStr = String.format(Locale.US, "%.6f", res.latLon.lon)
+    val body = "Location | GR: ${res.topoGr6} | Map Sheet: ${res.mapSheet} | MGRS: ${res.mgrs.formatted8} | Lat/Lon: $latStr, $lonStr | Google Maps: https://maps.google.com/?q=$latStr,$lonStr"
+    val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+        data = Uri.parse("smsto:")
+        putExtra("sms_body", body)
+    }
+    runCatching { context.startActivity(smsIntent) }.onFailure {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        runCatching { context.startActivity(Intent.createChooser(shareIntent, "Send Location")) }
+    }
+}
+
+private fun openInGoogleMaps(context: Context, res: ConverterResultUi?) {
+    if (res == null) {
+        Toast.makeText(context, "Enter valid coordinates first", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val latStr = String.format(Locale.US, "%.6f", res.latLon.lat)
+    val lonStr = String.format(Locale.US, "%.6f", res.latLon.lon)
+    val uri = Uri.parse("geo:$latStr,$lonStr?q=$latStr,$lonStr(${Uri.encode("GR ${res.topoGr6} (${res.mapSheet})")})")
+    val mapIntent = Intent(Intent.ACTION_VIEW, uri)
+    runCatching { context.startActivity(mapIntent) }.onFailure {
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://maps.google.com/?q=$latStr,$lonStr")
+        )
+        runCatching { context.startActivity(webIntent) }
     }
 }

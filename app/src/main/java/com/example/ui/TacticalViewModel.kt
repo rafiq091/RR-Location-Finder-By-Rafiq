@@ -3,9 +3,15 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.AppDatabase
+import com.example.data.AppUpdateInfo
+import com.example.data.ElevationRepository
+import com.example.data.LinkElevationReport
 import com.example.data.StationProfileEntity
 import com.example.data.StationRepository
+import com.example.data.UpdateCheckResult
+import com.example.data.UpdateRepository
 import com.example.geodesy.BangladeshBounds
 import com.example.geodesy.BtmCoordinate
 import com.example.geodesy.CoordinateInputMode
@@ -38,11 +44,10 @@ enum class TacticalTab(val label: String) {
     COMPASS("Compass")
 }
 
-enum class ConverterInputFormat(val label: String) {
-    MGRS_GR("MGRS / UTM"),
-    BTM_GR("BTM (BD)"),
-    DECIMAL_DD("Lat / Lon (DD)"),
-    DMS("DMS")
+enum class ConverterScreenMode {
+    MENU,
+    LAT_LON_TO_GR,
+    GR_TO_LAT_LON
 }
 
 data class TerminalUiState(
@@ -57,6 +62,8 @@ data class TerminalUiState(
 
 data class ConverterResultUi(
     val latLon: LatLon,
+    val topoGr6: String,
+    val mapSheet: String,
     val decimalStr: String,
     val dmsStr: String,
     val utm: UtmCoordinate,
@@ -65,21 +72,38 @@ data class ConverterResultUi(
     val isOutsideBangladesh: Boolean
 )
 
+sealed class LinkElevationUiState {
+    data object Idle : LinkElevationUiState()
+    data object Loading : LinkElevationUiState()
+    data class Ready(val report: LinkElevationReport) : LinkElevationUiState()
+}
+
+sealed class UpdateUiState {
+    data object Idle : UpdateUiState()
+    data object Checking : UpdateUiState()
+    data class Available(val info: AppUpdateInfo, val showDialog: Boolean = true) : UpdateUiState()
+    data object UpToDate : UpdateUiState()
+    data object NotFoundOrPrivate : UpdateUiState()
+    data object NetworkError : UpdateUiState()
+}
+
 data class TacticalUiState(
     val currentTab: TacticalTab = TacticalTab.LINK_PLANNER,
     val terminalA: TerminalUiState = TerminalUiState(),
     val terminalB: TerminalUiState = TerminalUiState(),
     val linkResult: LinkCalculationResult? = null,
+    val elevationState: LinkElevationUiState = LinkElevationUiState.Idle,
+    val updateState: UpdateUiState = UpdateUiState.Idle,
     val locationFixState: LocationFixState = LocationFixState.Idle,
     val isTrackingGps: Boolean = false,
     val isSideASyncedWithGps: Boolean = false,
-    val pendingGpsTarget: String? = null, // "A", "B", or null
+    val pendingGpsTarget: String? = null, // "A", "B", "CONVERTER", or null
     val customStationCallsign: String = "",
-    val converterFormat: ConverterInputFormat = ConverterInputFormat.MGRS_GR,
-    val converterZone: String = "46Q",
-    val converterSquareId: String = "",
-    val converterGridDigits: String = "",
-    val converterRawInput: String = "",
+    val converterMode: ConverterScreenMode = ConverterScreenMode.MENU,
+    val converterLatInput: String = "",
+    val converterLonInput: String = "",
+    val converterMapSheetInput: String = "",
+    val converterGrInput: String = "",
     val converterResult: ConverterResultUi? = null,
     val converterError: String? = null,
     val compassReading: CompassReading = CompassReading(),
@@ -95,6 +119,8 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     private val repository = StationRepository(
         AppDatabase.getInstance(application).stationProfileDao()
     )
+    private val elevationRepository = ElevationRepository()
+    private val updateRepository = UpdateRepository()
     private val locationTracker = LocationTracker(application)
     private val compassManager = CompassSensorManager(application)
 
@@ -108,6 +134,9 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     )
 
     private var gpsJob: Job? = null
+    private var elevationJob: Job? = null
+    private var updateJob: Job? = null
+    private var hasAutoCheckedUpdate = false
     private var compassJob: Job? = null
     private var lastAlignedBeepMs = 0L
 
@@ -117,6 +146,53 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
 
     fun selectTab(tab: TacticalTab) {
         _uiState.update { it.copy(currentTab = tab) }
+    }
+
+    fun checkForAppUpdate(manual: Boolean) {
+        if (!manual && hasAutoCheckedUpdate) return
+        if (!manual) hasAutoCheckedUpdate = true
+
+        updateJob?.cancel()
+        if (manual) {
+            _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
+        }
+        updateJob = viewModelScope.launch {
+            val result = updateRepository.checkForUpdate(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            _uiState.update { state ->
+                val next = when (result) {
+                    is UpdateCheckResult.UpdateAvailable -> UpdateUiState.Available(result.info, showDialog = true)
+                    UpdateCheckResult.UpToDate -> if (manual) UpdateUiState.UpToDate else state.updateState
+                    UpdateCheckResult.NotFoundOrPrivate -> if (manual) UpdateUiState.NotFoundOrPrivate else state.updateState
+                    UpdateCheckResult.NetworkError -> if (manual) UpdateUiState.NetworkError else state.updateState
+                }
+                state.copy(updateState = next)
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { state ->
+            val current = state.updateState
+            if (current is UpdateUiState.Available) {
+                state.copy(updateState = current.copy(showDialog = false))
+            } else {
+                state
+            }
+        }
+    }
+
+    fun clearManualUpdateStatus() {
+        _uiState.update { state ->
+            when (state.updateState) {
+                UpdateUiState.UpToDate,
+                UpdateUiState.NotFoundOrPrivate,
+                UpdateUiState.NetworkError -> state.copy(updateState = UpdateUiState.Idle)
+                else -> state
+            }
+        }
     }
 
     // ==================== Tab 1: Link Planner ====================
@@ -294,6 +370,23 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun fetchDualElevation() {
+        val state = _uiState.value
+        val fix = state.locationFixState as? LocationFixState.Fix
+        val sideA = state.terminalA.parsedLatLon ?: fix?.let { LatLon(it.lat, it.lon) }
+        val sideB = state.terminalB.parsedLatLon
+        elevationJob?.cancel()
+        elevationJob = viewModelScope.launch {
+            _uiState.update { it.copy(elevationState = LinkElevationUiState.Loading) }
+            val report = elevationRepository.fetchLinkElevation(
+                sideA = sideA,
+                sideB = sideB,
+                gpsAltitudeFallbackMeters = fix?.altitudeMeters
+            )
+            _uiState.update { it.copy(elevationState = LinkElevationUiState.Ready(report)) }
+        }
+    }
+
     // ==================== Tab 2: GPS Location ====================
 
     fun hasLocationPermission(): Boolean = locationTracker.hasLocationPermission()
@@ -307,16 +400,22 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
             val existingFix = state.locationFixState as? LocationFixState.Fix
             if (existingFix != null) {
                 val latLon = LatLon(existingFix.lat, existingFix.lon)
-                if (assignToTerminal == "A" || nextState.isSideASyncedWithGps) {
-                    nextState = nextState.copy(
-                        terminalA = buildTerminalFromLatLon(nextState.terminalA.mode, latLon)
-                    )
-                    nextState = recalculateLink(nextState)
-                } else if (assignToTerminal == "B") {
-                    nextState = nextState.copy(
-                        terminalB = buildTerminalFromLatLon(nextState.terminalB.mode, latLon)
-                    )
-                    nextState = recalculateLink(nextState)
+                when {
+                    assignToTerminal == "A" || nextState.isSideASyncedWithGps -> {
+                        nextState = nextState.copy(
+                            terminalA = buildTerminalFromLatLon(nextState.terminalA.mode, latLon)
+                        )
+                        nextState = recalculateLink(nextState)
+                    }
+                    assignToTerminal == "B" -> {
+                        nextState = nextState.copy(
+                            terminalB = buildTerminalFromLatLon(nextState.terminalB.mode, latLon)
+                        )
+                        nextState = recalculateLink(nextState)
+                    }
+                    assignToTerminal == "CONVERTER" -> {
+                        nextState = applyGpsToConverter(nextState, latLon)
+                    }
                 }
             }
             nextState
@@ -355,6 +454,8 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
                                 pendingGpsTarget = null
                             )
                             nextState = recalculateLink(nextState)
+                        } else if (state.pendingGpsTarget == "CONVERTER") {
+                            nextState = applyGpsToConverter(nextState, latLon).copy(pendingGpsTarget = null)
                         }
                     }
                     nextState
@@ -377,144 +478,147 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
         val label = _uiState.value.customStationCallsign.trim().ifEmpty {
             SimpleDateFormat("HH:mm:ss 'UTC'Z", Locale.US).format(Date(fix.timestampMillis))
         }
+        val topoGr6 = GeodesyEngine.latLonToTopoGr6(fix.lat, fix.lon)
+        val mapSheet = GeodesyEngine.latLonToMapSheet(fix.lat, fix.lon)
         val mgrs8 = GeodesyEngine.latLonToMgrs(fix.lat, fix.lon).formatted8
         val latStr = String.format(Locale.US, "%.6f", fix.lat)
         val lonStr = String.format(Locale.US, "%.6f", fix.lon)
-        return "My Current Position: $label | GR: $mgrs8 | Lat/Lon: $latStr, $lonStr | Google Maps: https://maps.google.com/?q=$latStr,$lonStr"
+        return "My Current Position: $label | GR: $topoGr6 | Map Sheet: $mapSheet | MGRS: $mgrs8 | Lat/Lon: $latStr, $lonStr | Google Maps: https://maps.google.com/?q=$latStr,$lonStr"
     }
 
-    // ==================== Tab 3: Converter ====================
+    // ==================== Tab 3: GR Converter ====================
 
-    fun setConverterFormat(format: ConverterInputFormat) {
+    fun setConverterMode(mode: ConverterScreenMode) {
         _uiState.update { state ->
-            val currentPt = state.converterResult?.latLon
-            val updated = when (format) {
-                ConverterInputFormat.MGRS_GR -> {
-                    if (currentPt != null) {
-                        val mgrs = GeodesyEngine.latLonToMgrs(currentPt.lat, currentPt.lon)
-                        val parts = mgrs.formatted8.split(" ")
-                        state.copy(
-                            converterFormat = format,
-                            converterZone = parts.getOrElse(0) { "46Q" },
-                            converterSquareId = parts.getOrElse(1) { "" },
-                            converterGridDigits = "${parts.getOrElse(2) { "" }} ${parts.getOrElse(3) { "" }}".trim(),
-                            converterRawInput = mgrs.formatted8
-                        )
-                    } else {
-                        state.copy(converterFormat = format, converterError = null)
-                    }
-                }
-                ConverterInputFormat.BTM_GR -> {
-                    val raw = currentPt?.let { GeodesyEngine.latLonToBtm(it.lat, it.lon).formatted10 } ?: ""
-                    state.copy(converterFormat = format, converterRawInput = raw, converterError = null)
-                }
-                ConverterInputFormat.DECIMAL_DD -> {
-                    val raw = currentPt?.let { String.format(Locale.US, "%.6f, %.6f", it.lat, it.lon) } ?: ""
-                    state.copy(converterFormat = format, converterRawInput = raw, converterError = null)
-                }
-                ConverterInputFormat.DMS -> {
-                    val raw = currentPt?.let { GeodesyEngine.formatDmsPair(it.lat, it.lon) } ?: ""
-                    state.copy(converterFormat = format, converterRawInput = raw, converterError = null)
-                }
+            val cleared = state.copy(converterMode = mode, converterError = null)
+            when (mode) {
+                ConverterScreenMode.MENU -> cleared.copy(converterResult = null)
+                ConverterScreenMode.LAT_LON_TO_GR -> recomputeLatLonToGr(cleared, showMissingError = false)
+                ConverterScreenMode.GR_TO_LAT_LON -> recomputeGrToLatLon(cleared, showMissingError = false)
             }
-            recomputeConverter(updated)
         }
     }
 
-    fun updateMgrsFields(zone: String? = null, squareId: String? = null, gridDigits: String? = null) {
+    fun updateConverterLatLon(latStr: String, lonStr: String) {
         _uiState.update { state ->
             val next = state.copy(
-                converterZone = zone ?: state.converterZone,
-                converterSquareId = squareId ?: state.converterSquareId,
-                converterGridDigits = gridDigits ?: state.converterGridDigits
+                converterLatInput = latStr,
+                converterLonInput = lonStr,
+                converterError = null
             )
-            recomputeConverter(next)
+            recomputeLatLonToGr(next, showMissingError = false)
         }
     }
 
-    fun updateConverterRawInput(raw: String) {
+    fun showConverterGrAndMapSheet() {
         _uiState.update { state ->
-            recomputeConverter(state.copy(converterRawInput = raw))
+            recomputeLatLonToGr(state, showMissingError = true)
         }
     }
 
-    fun populateConverterFromGps() {
-        val fix = _uiState.value.locationFixState as? LocationFixState.Fix ?: return
-        val latLon = LatLon(fix.lat, fix.lon)
+    fun updateConverterMapSheetAndGr(mapSheet: String, gr: String) {
         _uiState.update { state ->
-            val mgrs = GeodesyEngine.latLonToMgrs(latLon.lat, latLon.lon)
-            val parts = mgrs.formatted8.split(" ")
-            val next = when (state.converterFormat) {
-                ConverterInputFormat.MGRS_GR -> state.copy(
-                    converterZone = parts.getOrElse(0) { "46Q" },
-                    converterSquareId = parts.getOrElse(1) { "" },
-                    converterGridDigits = "${parts.getOrElse(2) { "" }} ${parts.getOrElse(3) { "" }}".trim(),
-                    converterRawInput = mgrs.formatted8
-                )
-                ConverterInputFormat.BTM_GR -> state.copy(
-                    converterRawInput = GeodesyEngine.latLonToBtm(latLon.lat, latLon.lon).formatted10
-                )
-                ConverterInputFormat.DECIMAL_DD -> state.copy(
-                    converterRawInput = String.format(Locale.US, "%.6f, %.6f", latLon.lat, latLon.lon)
-                )
-                ConverterInputFormat.DMS -> state.copy(
-                    converterRawInput = GeodesyEngine.formatDmsPair(latLon.lat, latLon.lon)
-                )
-            }
-            recomputeConverter(next)
+            val next = state.copy(
+                converterMapSheetInput = mapSheet,
+                converterGrInput = gr,
+                converterError = null
+            )
+            recomputeGrToLatLon(next, showMissingError = false)
         }
     }
 
-    private fun recomputeConverter(state: TacticalUiState): TacticalUiState {
+    fun showConverterLatLonFromGr() {
+        _uiState.update { state ->
+            recomputeGrToLatLon(state, showMissingError = true)
+        }
+    }
+
+    private fun applyGpsToConverter(state: TacticalUiState, latLon: LatLon): TacticalUiState {
+        val next = state.copy(
+            converterMode = ConverterScreenMode.LAT_LON_TO_GR,
+            converterLatInput = String.format(Locale.US, "%.6f", latLon.lat),
+            converterLonInput = String.format(Locale.US, "%.6f", latLon.lon),
+            converterError = null
+        )
+        return recomputeLatLonToGr(next, showMissingError = false)
+    }
+
+    private fun buildConverterResult(pt: LatLon): ConverterResultUi {
+        return ConverterResultUi(
+            latLon = pt,
+            topoGr6 = GeodesyEngine.latLonToTopoGr6(pt.lat, pt.lon),
+            mapSheet = GeodesyEngine.latLonToMapSheet(pt.lat, pt.lon),
+            decimalStr = String.format(Locale.US, "%.6f, %.6f", pt.lat, pt.lon),
+            dmsStr = GeodesyEngine.formatDmsPair(pt.lat, pt.lon),
+            utm = GeodesyEngine.latLonToUtm(pt.lat, pt.lon),
+            mgrs = GeodesyEngine.latLonToMgrs(pt.lat, pt.lon),
+            btm = GeodesyEngine.latLonToBtm(pt.lat, pt.lon),
+            isOutsideBangladesh = !BangladeshBounds.isWithinBangladesh(pt.lat, pt.lon)
+        )
+    }
+
+    private fun recomputeLatLonToGr(state: TacticalUiState, showMissingError: Boolean): TacticalUiState {
+        val latRaw = state.converterLatInput
+        val lonRaw = state.converterLonInput
+        if (latRaw.isBlank() || lonRaw.isBlank()) {
+            val err = if (showMissingError) "Enter both Latitude and Longitude" else null
+            return state.copy(converterResult = null, converterError = err)
+        }
+        val lat = normalizeDigits(latRaw).trim().toDoubleOrNull()
+        val lon = normalizeDigits(lonRaw).trim().toDoubleOrNull()
+        if (lat == null || lat !in -90.0..90.0) {
+            return state.copy(converterResult = null, converterError = "Invalid Latitude (-90 to 90)")
+        }
+        if (lon == null || lon !in -180.0..180.0) {
+            return state.copy(converterResult = null, converterError = "Invalid Longitude (-180 to 180)")
+        }
+        return state.copy(
+            converterResult = buildConverterResult(LatLon(lat, lon)),
+            converterError = null
+        )
+    }
+
+    private fun recomputeGrToLatLon(state: TacticalUiState, showMissingError: Boolean): TacticalUiState {
+        val sheetRaw = normalizeDigits(state.converterMapSheetInput).trim()
+        val grRaw = normalizeDigits(state.converterGrInput).trim()
+
+        if (grRaw.isBlank()) {
+            val err = if (showMissingError) "Enter 6-digit GR (e.g. 218495) and Map Sheet (e.g. 78 G/1)" else null
+            return state.copy(converterResult = null, converterError = err)
+        }
+
         val parsed: LatLon?
         val errMsg: String?
-
-        when (state.converterFormat) {
-            ConverterInputFormat.MGRS_GR -> {
-                val combined = "${state.converterZone} ${state.converterSquareId} ${state.converterGridDigits}".trim()
-                if (state.converterSquareId.isBlank() && state.converterGridDigits.isBlank()) {
-                    return state.copy(converterResult = null, converterError = null)
-                }
-                parsed = GeodesyEngine.mgrsToLatLon(combined)
-                errMsg = if (parsed == null) "Invalid MGRS. Example: Zone 46Q, Square BM, Grid 3648 3466" else null
+        if (sheetRaw.isNotEmpty()) {
+            parsed = GeodesyEngine.mapSheetAndGrToLatLon(sheetRaw, grRaw)
+            errMsg = if (parsed == null) {
+                "Invalid Map Sheet or GR. Example: Sheet 78 G/1, GR 218495"
+            } else {
+                null
             }
-            ConverterInputFormat.BTM_GR -> {
-                if (state.converterRawInput.isBlank()) {
-                    return state.copy(converterResult = null, converterError = null)
+        } else {
+            // Allow full MGRS / BTM if Map Sheet left blank; otherwise prompt for Map Sheet
+            val fullCoord = GeodesyEngine.mgrsToLatLon(grRaw) ?: GeodesyEngine.btmToLatLon(grRaw)
+            if (fullCoord != null) {
+                parsed = fullCoord
+                errMsg = null
+            } else {
+                parsed = null
+                errMsg = if (showMissingError || grRaw.all { it.isDigit() || it.isWhitespace() }) {
+                    "Enter Map Sheet (e.g. 78 G/1) for 6-digit GR"
+                } else {
+                    "Invalid GR format"
                 }
-                parsed = GeodesyEngine.btmToLatLon(state.converterRawInput)
-                errMsg = if (parsed == null) "Invalid BTM. Example: E 542031 N 633452 or BTM-56 4203 3345" else null
-            }
-            ConverterInputFormat.DECIMAL_DD -> {
-                if (state.converterRawInput.isBlank()) {
-                    return state.copy(converterResult = null, converterError = null)
-                }
-                parsed = GeodesyEngine.parseDecimalPair(state.converterRawInput)
-                errMsg = if (parsed == null) "Invalid Decimal. Example: 23.810331, 90.412518" else null
-            }
-            ConverterInputFormat.DMS -> {
-                if (state.converterRawInput.isBlank()) {
-                    return state.copy(converterResult = null, converterError = null)
-                }
-                parsed = GeodesyEngine.parseDms(state.converterRawInput)
-                errMsg = if (parsed == null) "Invalid DMS. Example: 23°48'37.2\"N, 90°24'45.1\"E" else null
             }
         }
 
         if (parsed == null) {
-            return state.copy(converterResult = null, converterError = errMsg)
+            return state.copy(converterResult = null, converterError = if (showMissingError || (sheetRaw.isNotEmpty() && grRaw.length >= 6)) errMsg else null)
         }
-
-        val result = ConverterResultUi(
-            latLon = parsed,
-            decimalStr = String.format(Locale.US, "%.6f, %.6f", parsed.lat, parsed.lon),
-            dmsStr = GeodesyEngine.formatDmsPair(parsed.lat, parsed.lon),
-            utm = GeodesyEngine.latLonToUtm(parsed.lat, parsed.lon),
-            mgrs = GeodesyEngine.latLonToMgrs(parsed.lat, parsed.lon),
-            btm = GeodesyEngine.latLonToBtm(parsed.lat, parsed.lon),
-            isOutsideBangladesh = !BangladeshBounds.isWithinBangladesh(parsed.lat, parsed.lon)
+        return state.copy(
+            converterResult = buildConverterResult(parsed),
+            converterError = null
         )
-        return state.copy(converterResult = result, converterError = null)
     }
 
     // ==================== Tab 4: Compass & Spirit Level ====================
@@ -615,6 +719,8 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         super.onCleared()
         gpsJob?.cancel()
+        elevationJob?.cancel()
+        updateJob?.cancel()
         compassJob?.cancel()
         compassManager.release()
     }

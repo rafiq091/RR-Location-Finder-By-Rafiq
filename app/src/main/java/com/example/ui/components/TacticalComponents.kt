@@ -242,7 +242,7 @@ fun BangladeshBoundsBanner(isOutside: Boolean) {
                 text = if (isOutside) {
                     "OUTSIDE BD BOUNDS (20.34°–26.64°N, 88.01°–92.68°E)"
                 } else {
-                    "BD SECTOR VERIFIED (45Q / 46Q / BTM)"
+                    "WITHIN BD GRID (45Q / 46Q / BTM)"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = fgColor

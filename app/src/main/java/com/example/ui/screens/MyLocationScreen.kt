@@ -224,6 +224,8 @@ fun MyLocationScreen(
         if (fix != null) {
             val mgrs = GeodesyEngine.latLonToMgrs(fix.lat, fix.lon)
             val btm = GeodesyEngine.latLonToBtm(fix.lat, fix.lon)
+            val topoGr6 = GeodesyEngine.latLonToTopoGr6(fix.lat, fix.lon)
+            val mapSheet = GeodesyEngine.latLonToMapSheet(fix.lat, fix.lon)
             val dms = GeodesyEngine.formatDmsPair(fix.lat, fix.lon)
             val dd = String.format(Locale.US, "%.6f, %.6f", fix.lat, fix.lon)
             val isOutsideBd = !BangladeshBounds.isWithinBangladesh(fix.lat, fix.lon)
@@ -283,6 +285,12 @@ fun MyLocationScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CopyableReadoutRow("DECIMAL DEGREES (WGS84)", dd, TacticalEmerald)
+                        CopyableReadoutRow(
+                            label = "GR & MAP SHEET (BD TOPO)",
+                            value = "GR: $topoGr6\nMap Sheet: $mapSheet",
+                            accentColor = TacticalAmber,
+                            testTag = "location_gr_map_sheet_row"
+                        )
                         CopyableReadoutRow("DMS FORMAT", dms)
                         CopyableReadoutRow("6-DIGIT GR (100m • MGRS)", mgrs.formatted6, TacticalAmber)
                         CopyableReadoutRow("8-DIGIT GR (10m • MGRS)", mgrs.formatted8, TacticalEmerald)

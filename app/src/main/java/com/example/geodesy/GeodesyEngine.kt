@@ -256,6 +256,29 @@ object GeodesyEngine {
         return LatLon(Math.toDegrees(phi2), lon2)
     }
 
+    /**
+     * Samples [segments + 1] evenly-spaced points along the WGS84 geodesic path from [a] to [b].
+     */
+    fun sampleGeodesicPath(a: LatLon, b: LatLon, segments: Int = 10): List<LatLon> {
+        if (segments <= 1) return listOf(a, b)
+        val link = calculateLink(a, b)
+        if (link.distanceMeters <= 1.0) return List(segments + 1) { a }
+        return (0..segments).map { i ->
+            when (i) {
+                0 -> a
+                segments -> b
+                else -> {
+                    val dist = link.distanceMeters * (i.toDouble() / segments.toDouble())
+                    vincentyDirect(a, link.forwardBearingDeg, dist)
+                        ?: LatLon(
+                            a.lat + (b.lat - a.lat) * (i.toDouble() / segments.toDouble()),
+                            a.lon + (b.lon - a.lon) * (i.toDouble() / segments.toDouble())
+                        )
+                }
+            }
+        }
+    }
+
     private fun sphericalBearing(a: LatLon, b: LatLon): Double {
         val lat1 = Math.toRadians(a.lat)
         val lat2 = Math.toRadians(b.lat)
@@ -706,6 +729,10 @@ object GeodesyEngine {
             nums[0] to nums[1]
         }
 
+        return btmCoordsToLatLon(easting, northing)
+    }
+
+    fun btmCoordsToLatLon(easting: Double, northing: Double): LatLon? {
         if (easting !in 100000.0..950000.0 || northing !in -500000.0..1500000.0) return null
         val evLatLon = tmToLatLon(
             easting = easting,
@@ -746,5 +773,121 @@ object GeodesyEngine {
             ?: btmToLatLon(input)
             ?: parseDecimalPair(input)
             ?: parseDms(input)
+    }
+
+    // ==================== BD 6-Digit Topo GR & 1:50,000 Map Sheet ====================
+
+    private val SOUTH_ASIA_MILLION_SHEETS: Map<Int, Map<Int, Int>> = mapOf(
+        72 to mapOf(32 to 43, 28 to 44, 24 to 45, 20 to 46, 16 to 47, 12 to 48, 8 to 49),
+        76 to mapOf(32 to 52, 28 to 53, 24 to 54, 20 to 55, 16 to 56, 12 to 57, 8 to 58),
+        80 to mapOf(28 to 62, 24 to 63, 20 to 64, 16 to 65, 12 to 66),
+        84 to mapOf(24 to 72, 20 to 73, 16 to 74),
+        88 to mapOf(28 to 77, 24 to 78, 20 to 79, 16 to 80),
+        92 to mapOf(28 to 82, 24 to 83, 20 to 84, 16 to 85)
+    )
+
+    /**
+     * 6-digit Bangladesh Topo Grid Reference (rounded to nearest 100 m on BTM / Gulshan 303),
+     * e.g., (25.763743333333, 89.217341666666) -> "218495".
+     */
+    fun latLonToTopoGr6(lat: Double, lon: Double): String {
+        val btm = latLonToBtm(lat, lon)
+        val eRem = ((btm.easting % 100000.0) + 100000.0) % 100000.0
+        val nRem = ((btm.northing % 100000.0) + 100000.0) % 100000.0
+        val e3 = (eRem / 100.0).roundToInt() % 1000
+        val n3 = (nRem / 100.0).roundToInt() % 1000
+        return String.format(Locale.US, "%03d%03d", e3, n3)
+    }
+
+    /**
+     * Survey of Bangladesh / Survey of India 1:50,000 Topographic Map Sheet index,
+     * e.g., (25.763743333333, 89.217341666666) -> "78 G/1", Dhaka -> "79 I/5".
+     */
+    fun latLonToMapSheet(lat: Double, lon: Double): String {
+        val lonBase = (floor(lon / 4.0) * 4.0).toInt()
+        val latBase = (floor(lat / 4.0) * 4.0).toInt()
+        val millionSheet = SOUTH_ASIA_MILLION_SHEETS[lonBase]?.get(latBase)
+            ?: return "Outside BD/SOI Grid"
+
+        val colIdx = floor(lon - lonBase.toDouble()).toInt().coerceIn(0, 3)
+        val rowIdx = floor((latBase + 4.0) - lat).toInt().coerceIn(0, 3)
+        val degreeLetter = ('A'.code + colIdx * 4 + rowIdx).toChar()
+
+        val degLonBase = lonBase.toDouble() + colIdx.toDouble()
+        val degLatTop = (latBase + 4.0) - rowIdx.toDouble()
+        val subCol = floor((lon - degLonBase) * 4.0).toInt().coerceIn(0, 3)
+        val subRow = floor((degLatTop - lat) * 4.0).toInt().coerceIn(0, 3)
+        val sheetNum = subCol * 4 + subRow + 1
+
+        return "$millionSheet $degreeLetter/$sheetNum"
+    }
+
+    /**
+     * Returns SW and NE corners of a 1:50,000 Survey of Bangladesh / SOI sheet such as "78 G/1" or "79 I/5".
+     */
+    fun mapSheetBounds(mapSheet: String): Pair<LatLon, LatLon>? {
+        val match = Regex("""^\s*(\d{2})\s*([A-Pa-p])\s*[/\-\s]?\s*(\d{1,2})\s*$""")
+            .matchEntire(mapSheet.trim()) ?: return null
+
+        val millionSheet = match.groupValues[1].toIntOrNull() ?: return null
+        val letter = match.groupValues[2].uppercase(Locale.US)[0]
+        val sheetNum = match.groupValues[3].toIntOrNull() ?: return null
+        if (sheetNum !in 1..16) return null
+
+        var foundBase: Pair<Int, Int>? = null
+        for ((lonBase, latMap) in SOUTH_ASIA_MILLION_SHEETS) {
+            for ((latBase, sheetId) in latMap) {
+                if (sheetId == millionSheet) {
+                    foundBase = lonBase to latBase
+                    break
+                }
+            }
+            if (foundBase != null) break
+        }
+        val (lonBase, latBase) = foundBase ?: return null
+
+        val letterIdx = letter.code - 'A'.code
+        val colIdx = letterIdx / 4
+        val rowIdx = letterIdx % 4
+
+        val degLonBase = lonBase.toDouble() + colIdx.toDouble()
+        val degLatTop = (latBase + 4.0) - rowIdx.toDouble()
+
+        val s = sheetNum - 1
+        val subCol = s / 4
+        val subRow = s % 4
+
+        val lonMin = degLonBase + subCol * 0.25
+        val lonMax = lonMin + 0.25
+        val latMax = degLatTop - subRow * 0.25
+        val latMin = latMax - 0.25
+
+        return LatLon(latMin, lonMin) to LatLon(latMax, lonMax)
+    }
+
+    /**
+     * Converts a 1:50,000 Map Sheet + 4/6/8/10-digit BD Topo GR back to WGS84 LatLon.
+     * Example: ("78 G/1", "218495") -> ~(25.763743, 89.217342).
+     */
+    fun mapSheetAndGrToLatLon(mapSheet: String, grInput: String): LatLon? {
+        val trimmedGr = grInput.trim()
+        if (!Regex("""^[\d\s]+$""").matches(trimmedGr)) return null
+        val digits = trimmedGr.replace(Regex("\\s+"), "")
+        if (digits.length !in listOf(4, 6, 8, 10)) return null
+
+        val (sw, ne) = mapSheetBounds(mapSheet) ?: return null
+        val centerLat = (sw.lat + ne.lat) / 2.0
+        val centerLon = (sw.lon + ne.lon) / 2.0
+        val centerBtm = latLonToBtm(centerLat, centerLon)
+
+        val half = digits.length / 2
+        val scale = 10.0.pow(5 - half)
+        val eSub = digits.substring(0, half).toDouble() * scale
+        val nSub = digits.substring(half).toDouble() * scale
+
+        val eLead = floor((centerBtm.easting - eSub) / 100000.0 + 0.5) * 100000.0
+        val nLead = floor((centerBtm.northing - nSub) / 100000.0 + 0.5) * 100000.0
+
+        return btmCoordsToLatLon(eLead + eSub, nLead + nSub)
     }
 }

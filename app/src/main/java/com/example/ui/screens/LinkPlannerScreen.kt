@@ -5,10 +5,12 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +27,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Calculate
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Terrain
@@ -41,6 +46,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -64,22 +70,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.LinkElevationReport
 import com.example.data.StationProfileEntity
 import com.example.geodesy.GeodesyEngine
 import com.example.geodesy.LatLon
 import com.example.geodesy.LinkCalculationResult
 import com.example.hardware.LocationFixState
+import com.example.ui.LinkElevationUiState
 import com.example.ui.TacticalUiState
 import com.example.ui.TerminalUiState
-import com.example.ui.components.BangladeshBoundsBanner
-import com.example.ui.components.CopyableReadoutRow
+import com.example.ui.components.SatelliteMapDialog
 import com.example.ui.components.SaveStationDialog
 import com.example.ui.components.TacticalPanelCard
 import com.example.ui.components.TacticalSectionHeader
@@ -94,6 +106,7 @@ import com.example.ui.theme.TacticalSlate800
 import com.example.ui.theme.TacticalSlate950
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +121,7 @@ fun LinkPlannerScreen(
     onLoadStationToTerminal: (isA: Boolean, station: StationProfileEntity) -> Unit,
     onDeleteStation: (id: Long) -> Unit,
     onLockBearingInCompass: (degrees: Double) -> Unit,
+    onFetchDualElevation: () -> Unit,
     onBuildShareMessage: (LocationFixState.Fix) -> String,
     modifier: Modifier = Modifier
 ) {
@@ -118,18 +132,7 @@ fun LinkPlannerScreen(
     var showSavedSheetForTerminalA by remember { mutableStateOf<Boolean?>(null) }
     var saveDialogTarget by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var showElevationDialog by remember { mutableStateOf(false) }
-    var showMapChoiceDialog by remember { mutableStateOf(false) }
-
-    fun openMapPoint(latLon: LatLon, label: String) {
-        val latStr = String.format(Locale.US, "%.6f", latLon.lat)
-        val lonStr = String.format(Locale.US, "%.6f", latLon.lon)
-        val uri = Uri.parse("geo:$latStr,$lonStr?q=$latStr,$lonStr(${Uri.encode(label)})")
-        val mapIntent = Intent(Intent.ACTION_VIEW, uri)
-        runCatching { context.startActivity(mapIntent) }.onFailure {
-            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=$latStr,$lonStr"))
-            context.startActivity(webIntent)
-        }
-    }
+    var showSatelliteMapDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         state = listState,
@@ -185,7 +188,7 @@ fun LinkPlannerScreen(
             )
         }
 
-        // Index 2: Action Button Grid (exact reference layout)
+        // Index 2: Action Button Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -266,9 +269,7 @@ fun LinkPlannerScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            if (uiState.locationFixState !is LocationFixState.Fix) {
-                                onUseGpsForTerminal(true)
-                            }
+                            onFetchDualElevation()
                             showElevationDialog = true
                         },
                         border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.5f)),
@@ -287,15 +288,11 @@ fun LinkPlannerScreen(
                         onClick = {
                             val a = uiState.terminalA.parsedLatLon
                             val b = uiState.terminalB.parsedLatLon
-                            when {
-                                a != null && b != null -> showMapChoiceDialog = true
-                                b != null -> openMapPoint(b, "Side B")
-                                a != null -> openMapPoint(a, "Side A")
-                                uiState.locationFixState is LocationFixState.Fix -> {
-                                    val fix = uiState.locationFixState
-                                    openMapPoint(LatLon(fix.lat, fix.lon), "My Location")
-                                }
-                                else -> Toast.makeText(context, "Enter Side A/B or sync GPS first", Toast.LENGTH_SHORT).show()
+                            val fixPt = (uiState.locationFixState as? LocationFixState.Fix)?.let { LatLon(it.lat, it.lon) }
+                            if (a != null || b != null || fixPt != null) {
+                                showSatelliteMapDialog = true
+                            } else {
+                                Toast.makeText(context, "Enter Side A & Side B or sync GPS first", Toast.LENGTH_SHORT).show()
                             }
                         },
                         border = BorderStroke(1.dp, TacticalSlate700),
@@ -369,102 +366,24 @@ fun LinkPlannerScreen(
         item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 
-    // Elevation Dialog
+    // Dual-Site Elevation Dialog (Side A & Side B comparison in meters & feet)
     if (showElevationDialog) {
-        val fix = uiState.locationFixState as? LocationFixState.Fix
-        val altM = fix?.altitudeMeters
-        AlertDialog(
-            onDismissRequest = { showElevationDialog = false },
-            containerColor = TacticalSlate800,
-            title = {
-                Text("GPS Elevation (Altitude)", style = MaterialTheme.typography.titleLarge)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (altM != null) {
-                        Text(
-                            text = String.format(Locale.US, "%.1f meters  (%.1f ft)", altM, altM * 3.28084),
-                            style = MaterialTheme.typography.displayMedium,
-                            color = TacticalCyan
-                        )
-                        Text(
-                            text = "WGS84 Ellipsoidal Altitude from device ${fix.provider.uppercase(Locale.US)} receiver.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            text = "Acquiring GPS altitude fix... Ensure Location is ON and you have a clear sky view.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TacticalAmber
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showElevationDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = TacticalEmerald)
-                ) {
-                    Text("Close")
-                }
-            }
+        DualElevationDialog(
+            elevationState = uiState.elevationState,
+            linkResult = uiState.linkResult,
+            onRefresh = onFetchDualElevation,
+            onDismiss = { showElevationDialog = false }
         )
     }
 
-    // View in Map Choice Dialog
-    if (showMapChoiceDialog) {
-        val a = uiState.terminalA.parsedLatLon
-        val b = uiState.terminalB.parsedLatLon
-        val mid = uiState.linkResult?.midpoint
-        AlertDialog(
-            onDismissRequest = { showMapChoiceDialog = false },
-            containerColor = TacticalSlate800,
-            title = { Text("View Coordinate in Map", style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (a != null) {
-                        Button(
-                            onClick = {
-                                showMapChoiceDialog = false
-                                openMapPoint(a, "Side A (First Location)")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = TacticalEmerald),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Open Side A (First Location)")
-                        }
-                    }
-                    if (b != null) {
-                        Button(
-                            onClick = {
-                                showMapChoiceDialog = false
-                                openMapPoint(b, "Side B (Second Location)")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = TacticalAmber),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Open Side B (Second Location)")
-                        }
-                    }
-                    if (mid != null) {
-                        OutlinedButton(
-                            onClick = {
-                                showMapChoiceDialog = false
-                                openMapPoint(mid, "Relay Midpoint")
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Open Relay Midpoint")
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                OutlinedButton(onClick = { showMapChoiceDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+    // Satellite LOS Map Dialog (Straight Red Line between Side A & Side B)
+    if (showSatelliteMapDialog) {
+        val fixPt = (uiState.locationFixState as? LocationFixState.Fix)?.let { LatLon(it.lat, it.lon) }
+        SatelliteMapDialog(
+            sideA = uiState.terminalA.parsedLatLon ?: fixPt,
+            sideB = uiState.terminalB.parsedLatLon,
+            linkResult = uiState.linkResult,
+            onDismiss = { showSatelliteMapDialog = false }
         )
     }
 
@@ -589,6 +508,284 @@ fun LinkPlannerScreen(
 }
 
 @Composable
+private fun DualElevationDialog(
+    elevationState: LinkElevationUiState,
+    linkResult: LinkCalculationResult?,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = TacticalSlate800,
+        title = {
+            Text(
+                text = "ELEVATION COMPARISON",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White
+            )
+        },
+        text = {
+            when (elevationState) {
+                LinkElevationUiState.Idle, LinkElevationUiState.Loading -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = TacticalCyan, modifier = Modifier.size(24.dp))
+                        Text(
+                            text = "Fetching Side A & Side B elevation...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                is LinkElevationUiState.Ready -> {
+                    val report: LinkElevationReport = elevationState.report
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ElevationSiteTile(
+                                title = "SIDE A",
+                                elevMeters = report.sideAMeters,
+                                accentColor = TacticalEmerald,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ElevationSiteTile(
+                                title = "SIDE B",
+                                elevMeters = report.sideBMeters,
+                                accentColor = TacticalAmber,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (report.sideAMeters != null && report.sideBMeters != null) {
+                            val diffM = report.sideBMeters - report.sideAMeters
+                            val absM = abs(diffM)
+                            val absFt = absM * 3.28084
+                            val isSame = absM < 0.5
+                            val isBHigher = diffM > 0
+                            val diffColor = when {
+                                isSame -> TacticalEmerald
+                                isBHigher -> TacticalAmber
+                                else -> TacticalCyan
+                            }
+                            Surface(
+                                color = TacticalSlate950,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, diffColor.copy(alpha = 0.65f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (!isSame) {
+                                        Icon(
+                                            imageVector = if (isBHigher) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                            contentDescription = null,
+                                            tint = diffColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "HEIGHT DIFFERENCE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = when {
+                                                isSame -> "Both sites are at equal level (±0.5 m)"
+                                                isBHigher -> String.format(
+                                                    Locale.US,
+                                                    "Side B is %.1f m (%.1f ft) HIGHER than Side A",
+                                                    absM,
+                                                    absFt
+                                                )
+                                                else -> String.format(
+                                                    Locale.US,
+                                                    "Side B is %.1f m (%.1f ft) LOWER than Side A",
+                                                    absM,
+                                                    absFt
+                                                )
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = diffColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (report.pathProfileMeters.size >= 2) {
+                            TerrainLosMiniChart(
+                                profile = report.pathProfileMeters,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(76.dp)
+                            )
+                            val peakM = report.peakMeters
+                            val peakFrac = report.peakFraction
+                            if (peakM != null && peakFrac != null) {
+                                val distInfo = if (linkResult != null) {
+                                    String.format(Locale.US, " at %.2f km from Side A", linkResult.distanceKm * peakFrac)
+                                } else {
+                                    ""
+                                }
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "Peak Terrain Along Line: %.1f m (%.1f ft)%s",
+                                        peakM,
+                                        peakM * 3.28084,
+                                        distInfo
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TacticalCyan
+                                )
+                            }
+                        }
+
+                        if (report.errorMessage != null) {
+                            Text(
+                                text = report.errorMessage,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TacticalAmber
+                            )
+                        } else if (report.sourceLabel.isNotBlank()) {
+                            Text(
+                                text = "Source: ${report.sourceLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onRefresh) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Refresh")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = TacticalEmerald)
+            ) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ElevationSiteTile(
+    title: String,
+    elevMeters: Double?,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = TacticalSlate950,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(title, style = MaterialTheme.typography.labelSmall, color = accentColor)
+            Spacer(modifier = Modifier.height(4.dp))
+            if (elevMeters != null) {
+                Text(
+                    text = String.format(Locale.US, "%.1f m", elevMeters),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = String.format(Locale.US, "%.1f ft", elevMeters * 3.28084),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TacticalCyan
+                )
+            } else {
+                Text(
+                    text = "--",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Not available",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerrainLosMiniChart(
+    profile: List<Double>,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = TacticalSlate950,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, TacticalSlate700)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            val minE = (profile.minOrNull() ?: 0.0) - 2.0
+            val maxE = (profile.maxOrNull() ?: 10.0) + 2.0
+            val span = (maxE - minE).coerceAtLeast(5.0)
+            val stepX = size.width / (profile.size - 1).coerceAtLeast(1)
+
+            fun pointAt(idx: Int): Offset {
+                val x = idx * stepX
+                val y = size.height - (((profile[idx] - minE) / span).toFloat() * size.height)
+                return Offset(x, y)
+            }
+
+            val terrainPath = Path()
+            profile.indices.forEach { i ->
+                val pt = pointAt(i)
+                if (i == 0) terrainPath.moveTo(pt.x, pt.y) else terrainPath.lineTo(pt.x, pt.y)
+            }
+            drawPath(
+                path = terrainPath,
+                color = TacticalEmerald,
+                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+
+            val startPt = pointAt(0)
+            val endPt = pointAt(profile.lastIndex)
+            drawLine(
+                color = Color(0xFFFF1744),
+                start = startPt,
+                end = endPt,
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = TacticalEmerald, radius = 4.dp.toPx(), center = startPt)
+            drawCircle(color = TacticalAmber, radius = 4.dp.toPx(), center = endPt)
+        }
+    }
+}
+
+@Composable
 private fun LinkTelemetryResultCard(
     result: LinkCalculationResult,
     onLockForward: () -> Unit,
@@ -675,19 +872,9 @@ private fun LinkTelemetryResultCard(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        HorizontalDivider(color = TacticalSlate700)
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val midDD = String.format(Locale.US, "%.6f, %.6f", result.midpoint.lat, result.midpoint.lon)
-        CopyableReadoutRow(
-            label = "RELAY MIDPOINT (DD / MGRS 8-DIGIT)",
-            value = "$midDD  |  ${result.midpointMgrs8}",
-            accentColor = TacticalCyan
-        )
-        Spacer(modifier = Modifier.height(6.dp))
         Surface(
             onClick = {
-                val summary = "Distance: ${String.format(Locale.US, "%.3f km (%.0f m)", result.distanceKm, result.distanceMeters)} | Bearing: ${String.format(Locale.US, "%.1f° (%.0f mil)", result.forwardBearingDeg, result.forwardBearingMils)} | Back Bearing: ${String.format(Locale.US, "%.1f° (%.0f mil)", result.backBearingDeg, result.backBearingMils)} | Midpoint: $midDD (${result.midpointMgrs8})"
+                val summary = "Distance: ${String.format(Locale.US, "%.3f km (%.0f m)", result.distanceKm, result.distanceMeters)} | Bearing: ${String.format(Locale.US, "%.1f° (%.0f mil)", result.forwardBearingDeg, result.forwardBearingMils)} | Back Bearing: ${String.format(Locale.US, "%.1f° (%.0f mil)", result.backBearingDeg, result.backBearingMils)}"
                 copyToClipboard(context, "Link Report", summary)
             },
             color = TacticalSlate800,
@@ -980,15 +1167,20 @@ private fun TerminalInputCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        val isReadOnly = isSideA && isGpsSynced
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Text(
+                text = "Latitude:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             OutlinedTextField(
                 value = state.latInput,
                 onValueChange = { onLatLonChange(it, state.lonInput) },
-                label = { Text("Latitude:") },
-                placeholder = { Text("25.763436") },
+                readOnly = isReadOnly,
                 isError = state.errorMessage != null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1003,11 +1195,17 @@ private fun TerminalInputCard(
                     .fillMaxWidth()
                     .testTag("${testTagPrefix}_lat_input")
             )
+
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Longitude:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             OutlinedTextField(
                 value = state.lonInput,
                 onValueChange = { onLatLonChange(state.latInput, it) },
-                label = { Text("Longitude:") },
-                placeholder = { Text("89.217594") },
+                readOnly = isReadOnly,
                 isError = state.errorMessage != null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1027,10 +1225,6 @@ private fun TerminalInputCard(
         if (state.errorMessage != null) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(state.errorMessage, style = MaterialTheme.typography.labelSmall, color = TacticalRed)
-        } else if (state.parsedLatLon != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            val mgrs8 = GeodesyEngine.latLonToMgrs(state.parsedLatLon.lat, state.parsedLatLon.lon).formatted8
-            Text("GR: $mgrs8", style = MaterialTheme.typography.labelSmall, color = accentColor)
         }
     }
 }

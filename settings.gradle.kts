@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Location Finder RR, 1 Sig Bn"
+rootProject.name = "RR Location Finder"
 
 include(":app")
