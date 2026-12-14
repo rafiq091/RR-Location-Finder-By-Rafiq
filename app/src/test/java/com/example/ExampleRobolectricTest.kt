@@ -33,6 +33,10 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("RR Location Finder", appName)
+        assertTrue(context.getString(R.string.privacy_policy_body).contains("Firebase Analytics"))
+        com.example.data.AnalyticsTracker.logAppOpen(context)
+        com.example.data.AnalyticsTracker.logScreenView(context, "Link")
+        com.example.data.AnalyticsTracker.logFeatureUsed(context, "test_feature")
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.data.AnalyticsTracker
 import com.example.data.AppDatabase
 import com.example.data.AppUpdateInfo
 import com.example.data.ElevationRepository
@@ -371,6 +372,7 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun fetchDualElevation() {
+        AnalyticsTracker.logFeatureUsed(getApplication(), "elevation_lookup")
         val state = _uiState.value
         val fix = state.locationFixState as? LocationFixState.Fix
         val sideA = state.terminalA.parsedLatLon ?: fix?.let { LatLon(it.lat, it.lon) }
@@ -392,6 +394,7 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     fun hasLocationPermission(): Boolean = locationTracker.hasLocationPermission()
 
     fun requestGpsFix(assignToTerminal: String? = null) {
+        AnalyticsTracker.logFeatureUsed(getApplication(), "gps_fix")
         _uiState.update { state ->
             var nextState = state.copy(
                 pendingGpsTarget = assignToTerminal,
@@ -511,6 +514,7 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun showConverterGrAndMapSheet() {
+        AnalyticsTracker.logFeatureUsed(getApplication(), "gr_convert_to_gr")
         _uiState.update { state ->
             recomputeLatLonToGr(state, showMissingError = true)
         }
@@ -528,6 +532,7 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun showConverterLatLonFromGr() {
+        AnalyticsTracker.logFeatureUsed(getApplication(), "gr_convert_to_latlon")
         _uiState.update { state ->
             recomputeGrToLatLon(state, showMissingError = true)
         }

@@ -20,10 +20,12 @@
 ### Device Sensors
 - The compass and spirit level features read your device's magnetometer and accelerometer locally in real time, and optionally use vibration feedback for bearing alignment. No sensor data leaves your device.
 
-## 2. Optional Third-Party Network Services
-Core calculations, coordinate conversion, saved stations, and the compass work offline. When you actively use online features, limited requests are made directly from your device to third-party services:
+## 2. Optional Third-Party Network Services & Anonymous Analytics
+Core calculations, coordinate conversion, saved stations, and the compass work offline. When your device is online or you actively use online features, limited requests are made to third-party services:
 - **Elevation Lookup (`View Elevation`):** Sends only the selected latitude/longitude points to **Open-Meteo** (with **Open-Elevation** as fallback) to retrieve ground elevation data.
 - **Satellite Map (`View in Map`):** Downloads standard map imagery tiles from **Esri World Imagery / ArcGIS Online** for the displayed area.
+- **Update Notice (`Check for Update`):** Checks public release metadata on **GitHub Releases** (`rafiq091/RR-Location-Finder`) to notify you when a newer version is available.
+- **App Usage Analytics (Google Firebase Analytics):** Records anonymous aggregate statistics such as app installs, active usage sessions, app version, device model, general country/region, and non-personal screen/feature counters. **Your GPS coordinates, Grid References, and saved station names/notes are never sent to Firebase Analytics.**
 
 These third-party providers may receive your IP address as part of standard HTTPS requests according to their own privacy policies.
 
@@ -31,7 +33,7 @@ These third-party providers may receive your IP address as part of standard HTTP
 When you tap **Send Location** or **View in Google Map**, the app hands the chosen coordinates to your device's SMS, messaging, or mapping app via standard Android intents. Nothing is sent automatically without your confirmation.
 
 ## 4. Advertising
-The current version of **RR Location Finder** does **not** display third-party advertisements or collect an Advertising ID. If ads (such as Google AdMob) are added in a future release, this Privacy Policy and the Google Play Data Safety section will be updated before publication.
+The current version of **RR Location Finder** does **not** display third-party advertisements. If ads (such as Google AdMob) are added in a future release, this Privacy Policy and the Google Play Data Safety section will be updated before publication.
 
 ## 5. Children's Privacy
 This app is a general-purpose geolocation utility and is not directed to children under 13. We do not knowingly collect personal information from children.

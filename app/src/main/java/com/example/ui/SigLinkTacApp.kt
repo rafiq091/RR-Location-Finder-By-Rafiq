@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.AnalyticsTracker
 import com.example.hardware.LocationFixState
 import com.example.ui.components.AboutAppDialog
 import com.example.ui.components.CopyrightFooter
@@ -104,6 +105,10 @@ fun SigLinkTacApp(
         if (!showSplash && enableAutoUpdateCheck) {
             viewModel.checkForAppUpdate(manual = false)
         }
+    }
+
+    LaunchedEffect(uiState.currentTab) {
+        AnalyticsTracker.logScreenView(context, uiState.currentTab.label)
     }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -255,7 +260,10 @@ fun SigLinkTacApp(
         if (showAboutDialog) {
             AboutAppDialog(
                 updateState = uiState.updateState,
-                onCheckForUpdate = { viewModel.checkForAppUpdate(manual = true) },
+                onCheckForUpdate = {
+                    AnalyticsTracker.logFeatureUsed(context, "update_check")
+                    viewModel.checkForAppUpdate(manual = true)
+                },
                 onDismiss = {
                     showAboutDialog = false
                     viewModel.clearManualUpdateStatus()
@@ -268,6 +276,7 @@ fun SigLinkTacApp(
             UpdateAvailableDialog(
                 info = availableUpdate.info,
                 onDownload = {
+                    AnalyticsTracker.logFeatureUsed(context, "update_download_clicked")
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.info.releasePageUrl))
                     runCatching { context.startActivity(intent) }
                         .onFailure {
