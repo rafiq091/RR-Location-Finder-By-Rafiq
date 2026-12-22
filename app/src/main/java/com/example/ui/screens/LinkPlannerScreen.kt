@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -76,12 +77,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.LinkElevationReport
 import com.example.data.StationProfileEntity
 import com.example.geodesy.GeodesyEngine
@@ -139,8 +144,8 @@ fun LinkPlannerScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("link_planner_list"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Index 0: First Location (Side A)
         item {
@@ -190,7 +195,7 @@ fun LinkPlannerScreen(
 
         // Index 2: Action Button Grid
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -203,12 +208,12 @@ fun LinkPlannerScreen(
                         ),
                         border = BorderStroke(1.dp, TacticalEmerald.copy(alpha = 0.6f)),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("btn_get_own_gps")
                     ) {
-                        Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "GET OWN LOCATION\nVIA GPS",
@@ -248,12 +253,12 @@ fun LinkPlannerScreen(
                         ),
                         border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.55f)),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("btn_send_sms")
                     ) {
-                        Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "SEND OWN LOCATION\nVIA SMS",
@@ -274,14 +279,14 @@ fun LinkPlannerScreen(
                         },
                         border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("btn_view_elevation")
                     ) {
-                        Icon(Icons.Default.Terrain, contentDescription = null, tint = TacticalCyan, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Terrain, contentDescription = null, tint = TacticalCyan, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("VIEW ELEVATION", style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
+                        Text("VIEW ELEVATION", style = MaterialTheme.typography.labelSmall, color = TacticalCyan, maxLines = 1)
                     }
 
                     OutlinedButton(
@@ -297,14 +302,14 @@ fun LinkPlannerScreen(
                         },
                         border = BorderStroke(1.dp, TacticalSlate700),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("btn_view_in_map")
                     ) {
-                        Icon(Icons.Default.Map, contentDescription = null, tint = TacticalEmerald, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Map, contentDescription = null, tint = TacticalEmerald, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("VIEW IN MAP", style = MaterialTheme.typography.labelSmall)
+                        Text("VIEW IN MAP", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
 
@@ -324,17 +329,18 @@ fun LinkPlannerScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TacticalEmerald),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(vertical = 14.dp),
+                    contentPadding = PaddingValues(vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("btn_calculate_distance")
                 ) {
-                    Icon(Icons.Default.Calculate, contentDescription = null)
+                    Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "CALCULATE DISTANCE & BEARING",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
@@ -978,8 +984,11 @@ private fun TerminalInputCard(
 ) {
     val context = LocalContext.current
 
-    TacticalPanelCard(borderColor = accentColor.copy(alpha = 0.5f)) {
-        // Compact header with inline Swap / Saved / Save icons
+    TacticalPanelCard(
+        borderColor = accentColor.copy(alpha = 0.5f),
+        contentPadding = PaddingValues(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 10.dp)
+    ) {
+        // Slim single-line header with Swap / Saved / Save icons (48.dp touch targets)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -987,13 +996,16 @@ private fun TerminalInputCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = accentColor
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val badgeText = when {
                     isSideA && isGpsSynced && state.parsedLatLon != null -> "GPS"
@@ -1004,14 +1016,15 @@ private fun TerminalInputCard(
                 if (badgeText != null) {
                     Surface(
                         color = accentColor.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(5.dp),
+                        shape = RoundedCornerShape(4.dp),
                         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f))
                     ) {
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelSmall,
                             color = accentColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
                 }
@@ -1021,9 +1034,7 @@ private fun TerminalInputCard(
                 if (!isSideA) {
                     IconButton(
                         onClick = onSwapTerminals,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("swap_terminals_button")
+                        modifier = Modifier.testTag("swap_terminals_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.SwapVert,
@@ -1033,10 +1044,7 @@ private fun TerminalInputCard(
                         )
                     }
                 }
-                IconButton(
-                    onClick = onOpenSaved,
-                    modifier = Modifier.size(36.dp)
-                ) {
+                IconButton(onClick = onOpenSaved) {
                     Icon(
                         imageVector = Icons.Default.Bookmarks,
                         contentDescription = "Load saved station",
@@ -1046,8 +1054,7 @@ private fun TerminalInputCard(
                 }
                 IconButton(
                     onClick = onSaveCurrent,
-                    enabled = state.parsedLatLon != null,
-                    modifier = Modifier.size(36.dp)
+                    enabled = state.parsedLatLon != null
                 ) {
                     Icon(
                         imageVector = Icons.Default.BookmarkAdd,
@@ -1059,172 +1066,203 @@ private fun TerminalInputCard(
             }
         }
 
-        if (isSideA) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val gpsSelected = isGpsSynced
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (isSideA) {
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (gpsSelected) TacticalEmerald else TacticalSlate950)
-                        .border(
-                            width = 1.dp,
-                            color = if (gpsSelected) TacticalEmerald else TacticalSlate700,
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .clickable { onUseGps() }
-                        .minimumInteractiveComponentSize()
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                        .testTag("side_a_option_gps"),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MyLocation,
-                        contentDescription = null,
-                        tint = if (gpsSelected) Color(0xFF022C22) else TacticalEmerald,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Sync Phone GPS",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (gpsSelected) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                val manualSelected = !isGpsSynced
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (manualSelected) TacticalEmerald else TacticalSlate950)
-                        .border(
-                            width = 1.dp,
-                            color = if (manualSelected) TacticalEmerald else TacticalSlate700,
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .clickable { onEnableManual() }
-                        .minimumInteractiveComponentSize()
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                        .testTag("side_a_option_manual"),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = null,
-                        tint = if (manualSelected) Color(0xFF022C22) else TacticalAmber,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Manual Lat/Lon",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (manualSelected) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            if (isGpsSynced && locationFixState == LocationFixState.GpsDisabled) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    color = TacticalAmber.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                    val gpsSelected = isGpsSynced
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (gpsSelected) TacticalEmerald else TacticalSlate950)
+                            .border(
+                                width = 1.dp,
+                                color = if (gpsSelected) TacticalEmerald else TacticalSlate700,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onUseGps() }
+                            .padding(horizontal = 6.dp, vertical = 7.dp)
+                            .testTag("side_a_option_gps"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MyLocation,
+                            contentDescription = null,
+                            tint = if (gpsSelected) Color(0xFF022C22) else TacticalEmerald,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Sync GPS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            color = if (gpsSelected) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    val manualSelected = !isGpsSynced
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (manualSelected) TacticalEmerald else TacticalSlate950)
+                            .border(
+                                width = 1.dp,
+                                color = if (manualSelected) TacticalEmerald else TacticalSlate700,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onEnableManual() }
+                            .padding(horizontal = 6.dp, vertical = 7.dp)
+                            .testTag("side_a_option_manual"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            tint = if (manualSelected) Color(0xFF022C22) else TacticalAmber,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Manual Lat/Lon",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            color = if (manualSelected) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                if (isGpsSynced && locationFixState == LocationFixState.GpsDisabled) {
+                    Surface(
+                        color = TacticalAmber.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = TacticalAmber, modifier = Modifier.size(15.dp))
-                            Text("Location is OFF", style = MaterialTheme.typography.labelSmall, color = TacticalAmber)
-                        }
-                        OutlinedButton(
-                            onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            border = BorderStroke(1.dp, TacticalAmber)
-                        ) {
-                            Text("Turn On", style = MaterialTheme.typography.labelSmall, color = TacticalAmber)
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = TacticalAmber, modifier = Modifier.size(14.dp))
+                                Text("Location is OFF", style = MaterialTheme.typography.labelSmall, color = TacticalAmber)
+                            }
+                            OutlinedButton(
+                                onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                border = BorderStroke(1.dp, TacticalAmber)
+                            ) {
+                                Text("Turn On", style = MaterialTheme.typography.labelSmall, color = TacticalAmber)
+                            }
                         }
                     }
                 }
             }
+
+            // Side-by-side compact Latitude & Longitude fields
+            val isReadOnly = isSideA && isGpsSynced
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactCoordinateField(
+                    label = "Latitude",
+                    value = state.latInput,
+                    onValueChange = { onLatLonChange(it, state.lonInput) },
+                    readOnly = isReadOnly,
+                    isError = state.errorMessage != null,
+                    accentColor = accentColor,
+                    testTag = "${testTagPrefix}_lat_input",
+                    modifier = Modifier.weight(1f)
+                )
+                CompactCoordinateField(
+                    label = "Longitude",
+                    value = state.lonInput,
+                    onValueChange = { onLatLonChange(state.latInput, it) },
+                    readOnly = isReadOnly,
+                    isError = state.errorMessage != null,
+                    accentColor = accentColor,
+                    testTag = "${testTagPrefix}_lon_input",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (state.errorMessage != null) {
+                Text(state.errorMessage, style = MaterialTheme.typography.labelSmall, color = TacticalRed)
+            }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val isReadOnly = isSideA && isGpsSynced
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+@Composable
+private fun CompactCoordinateField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    readOnly: Boolean,
+    isError: Boolean,
+    accentColor: Color,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val borderColor = when {
+        isError -> TacticalRed
+        focused -> accentColor
+        else -> TacticalSlate700
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (focused) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 10.sp
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(TacticalSlate950)
+                .border(
+                    width = if (focused || isError) 1.5.dp else 1.dp,
+                    color = borderColor,
+                    shape = RoundedCornerShape(8.dp)
+                )
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Text(
-                text = "Latitude:",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedTextField(
-                value = state.latInput,
-                onValueChange = { onLatLonChange(it, state.lonInput) },
-                readOnly = isReadOnly,
-                isError = state.errorMessage != null,
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                readOnly = readOnly,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                textStyle = MaterialTheme.typography.labelMedium,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = TacticalSlate700,
-                    focusedContainerColor = TacticalSlate950,
-                    unfocusedContainerColor = TacticalSlate950
+                cursorBrush = SolidColor(accentColor),
+                textStyle = MaterialTheme.typography.labelMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("${testTagPrefix}_lat_input")
+                    .onFocusChanged { focused = it.isFocused }
+                    .testTag(testTag)
             )
-
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Longitude:",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedTextField(
-                value = state.lonInput,
-                onValueChange = { onLatLonChange(state.latInput, it) },
-                readOnly = isReadOnly,
-                isError = state.errorMessage != null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                textStyle = MaterialTheme.typography.labelMedium,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = TacticalSlate700,
-                    focusedContainerColor = TacticalSlate950,
-                    unfocusedContainerColor = TacticalSlate950
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${testTagPrefix}_lon_input")
-            )
-        }
-
-        if (state.errorMessage != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(state.errorMessage, style = MaterialTheme.typography.labelSmall, color = TacticalRed)
         }
     }
 }

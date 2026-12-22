@@ -52,11 +52,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.geodesy.GeodesyEngine
 import com.example.hardware.CompassSensorManager
 import com.example.ui.TacticalUiState
 import com.example.ui.components.TacticalPanelCard
-import com.example.ui.components.TacticalSectionHeader
 import com.example.ui.theme.TacticalAmber
 import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.TacticalEmerald
@@ -92,8 +92,8 @@ fun CompassLevelScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (showCalibrationWarning) {
             item {
@@ -136,12 +136,14 @@ fun CompassLevelScreen(
             }
         }
 
-        // 360° Tactical Compass Dial Card
+        // 360° Tactical Compass Dial Card with Integrated Corner Bubble Level
         item {
+            val isLevel = abs(reading.pitchDeg) <= 1.5f && abs(reading.rollDeg) <= 1.5f
             val dialBorder = if (uiState.isTargetAligned) TacticalEmerald else TacticalSlate700
             TacticalPanelCard(
                 containerColor = TacticalSlate950,
-                borderColor = dialBorder
+                borderColor = dialBorder,
+                contentPadding = PaddingValues(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -184,29 +186,65 @@ fun CompassLevelScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                // Compass Rose Canvas
+                // Compass Rose Canvas with Small Bubble Level at Bottom-Right Corner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .aspectRatio(1f)
+                        .aspectRatio(1.06f)
                         .semantics { contentDescription = "360 degree tactical compass dial" }
-                        .testTag("compass_dial_canvas"),
-                    contentAlignment = Alignment.Center
+                        .testTag("compass_dial_canvas")
                 ) {
                     TacticalCompassCanvas(
                         azimuthDeg = reading.azimuthDeg,
                         targetBearingDeg = uiState.lockedTargetBearingDeg?.toFloat(),
                         isAligned = uiState.isTargetAligned,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(end = 18.dp, bottom = 6.dp)
+                            .align(Alignment.Center)
                     )
+
+                    // Compact 2-Axis Bubble Level pinned to bottom-right corner
+                    Surface(
+                        color = TacticalSlate800.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isLevel) TacticalEmerald.copy(alpha = 0.85f) else TacticalSlate700
+                        ),
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            BullseyeLevelCanvas(
+                                pitchDeg = reading.pitchDeg,
+                                rollDeg = reading.rollDeg,
+                                isLevel = isLevel,
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .semantics { contentDescription = "2-axis bullseye spirit level" }
+                                    .testTag("bubble_level_canvas")
+                            )
+                            Text(
+                                text = if (isLevel) "LEVEL" else String.format(Locale.US, "P%+.0f° R%+.0f°", reading.pitchDeg, reading.rollDeg),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                color = if (isLevel) TacticalEmerald else TacticalCyan
+                            )
+                        }
+                    }
                 }
 
                 // Target alignment guidance pill
                 uiState.lockedTargetBearingDeg?.let { targetDeg ->
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     val diff = CompassSensorManager.shortestAngleDiff(azimuth, targetDeg)
                     val statusColor = if (uiState.isTargetAligned) TacticalEmerald else TacticalAmber
                     val guidanceText = when {
@@ -225,7 +263,7 @@ fun CompassLevelScreen(
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = statusColor,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -234,13 +272,16 @@ fun CompassLevelScreen(
 
         // Target Bearing Lock Card
         item {
-            TacticalPanelCard(borderColor = TacticalAmber.copy(alpha = 0.45f)) {
+            TacticalPanelCard(
+                borderColor = TacticalAmber.copy(alpha = 0.45f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("TARGET BEARING LOCK", style = MaterialTheme.typography.titleMedium, color = TacticalAmber)
+                    Text("TARGET BEARING LOCK", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = TacticalAmber)
                     IconButton(onClick = onToggleSoundAlert) {
                         Icon(
                             imageVector = if (uiState.soundAlertEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
@@ -249,7 +290,7 @@ fun CompassLevelScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -328,74 +369,7 @@ fun CompassLevelScreen(
             }
         }
 
-        // 2-Axis Bullseye Spirit Level (Clinometer)
-        item {
-            val isLevel = abs(reading.pitchDeg) <= 1.5f && abs(reading.rollDeg) <= 1.5f
-            TacticalPanelCard(
-                borderColor = if (isLevel) TacticalEmerald.copy(alpha = 0.7f) else TacticalSlate700
-            ) {
-                TacticalSectionHeader(
-                    title = "2-AXIS BUBBLE LEVEL (CLINOMETER)",
-                    badgeText = if (isLevel) "DEAD LEVEL" else "TILT ACTIVE",
-                    badgeColor = if (isLevel) TacticalEmerald else TacticalCyan
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    BullseyeLevelCanvas(
-                        pitchDeg = reading.pitchDeg,
-                        rollDeg = reading.rollDeg,
-                        isLevel = isLevel,
-                        modifier = Modifier
-                            .size(136.dp)
-                            .semantics { contentDescription = "2-axis bullseye spirit level" }
-                            .testTag("bubble_level_canvas")
-                    )
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            color = TacticalSlate950,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, TacticalSlate700),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text("PITCH (X°)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    text = String.format(Locale.US, "%+.1f°", reading.pitchDeg),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = if (abs(reading.pitchDeg) <= 1.5f) TacticalEmerald else TacticalWhite
-                                )
-                            }
-                        }
-                        Surface(
-                            color = TacticalSlate950,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, TacticalSlate700),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text("ROLL (Y°)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    text = String.format(Locale.US, "%+.1f°", reading.rollDeg),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = if (abs(reading.rollDeg) <= 1.5f) TacticalEmerald else TacticalWhite
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 }
 

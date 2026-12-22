@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class ExampleRobolectricTest {
 
     @get:Rule
@@ -103,6 +103,11 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("btn_view_in_map").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("satellite_map_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_map_mode_default").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_map_mode_satellite").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_open_google_maps").assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_close_satellite_map").performClick()
         composeTestRule.waitForIdle()
 
@@ -147,5 +152,40 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("nav_tab_compass").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("compass_azimuth_text").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bubble_level_canvas").assertIsDisplayed()
+    }
+
+    @Test
+    fun `converter own location populates lat lon even when side A is synced with GPS`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        val lm = app.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        val shadowLm = org.robolectric.Shadows.shadowOf(lm)
+        shadowLm.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        val mockLocation = android.location.Location(android.location.LocationManager.GPS_PROVIDER).apply {
+            latitude = 25.763743
+            longitude = 89.217342
+            accuracy = 5.0f
+            time = System.currentTimeMillis()
+        }
+        shadowLm.setLastKnownLocation(android.location.LocationManager.GPS_PROVIDER, mockLocation)
+
+        val vm = com.example.ui.TacticalViewModel(app)
+        // First sync Side A with GPS (sets isSideASyncedWithGps = true)
+        vm.requestGpsFix("A")
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        // Now press Own Location inside GR Converter
+        vm.requestGpsFix("CONVERTER")
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        val state = vm.uiState.value
+        assertEquals("25.763743", state.converterLatInput)
+        assertEquals("89.217342", state.converterLonInput)
+        org.junit.Assert.assertNotNull(state.converterResult)
+        assertEquals("218495", state.converterResult?.topoGr6)
     }
 }

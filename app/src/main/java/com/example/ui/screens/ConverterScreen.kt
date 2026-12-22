@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.geodesy.LatLon
+import com.example.hardware.LocationFixState
 import com.example.ui.ConverterResultUi
 import com.example.ui.ConverterScreenMode
 import com.example.ui.TacticalUiState
@@ -371,6 +372,28 @@ private fun LatLonToGrScreen(
                             color = TacticalRed,
                             modifier = Modifier.testTag("converter_error_text")
                         )
+                    } else if (uiState.pendingGpsTarget == "CONVERTER") {
+                        when (val fixState = uiState.locationFixState) {
+                            LocationFixState.Acquiring -> Text(
+                                text = "Acquiring GPS fix...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TacticalCyan,
+                                modifier = Modifier.testTag("converter_gps_status_text")
+                            )
+                            LocationFixState.GpsDisabled -> Text(
+                                text = "GPS is turned off. Please enable Location.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TacticalAmber,
+                                modifier = Modifier.testTag("converter_gps_status_text")
+                            )
+                            is LocationFixState.Error -> Text(
+                                text = fixState.message,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TacticalRed,
+                                modifier = Modifier.testTag("converter_gps_status_text")
+                            )
+                            else -> Unit
+                        }
                     }
                 }
             }

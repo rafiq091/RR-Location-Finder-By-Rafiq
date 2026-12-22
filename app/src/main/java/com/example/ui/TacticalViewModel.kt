@@ -396,27 +396,31 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
     fun requestGpsFix(assignToTerminal: String? = null) {
         AnalyticsTracker.logFeatureUsed(getApplication(), "gps_fix")
         _uiState.update { state ->
+            val existingFix = state.locationFixState as? LocationFixState.Fix
             var nextState = state.copy(
-                pendingGpsTarget = assignToTerminal,
+                pendingGpsTarget = if (existingFix != null && assignToTerminal != null) {
+                    null
+                } else {
+                    assignToTerminal
+                },
                 isSideASyncedWithGps = if (assignToTerminal == "A") true else state.isSideASyncedWithGps
             )
-            val existingFix = state.locationFixState as? LocationFixState.Fix
             if (existingFix != null) {
                 val latLon = LatLon(existingFix.lat, existingFix.lon)
-                when {
-                    assignToTerminal == "A" || nextState.isSideASyncedWithGps -> {
-                        nextState = nextState.copy(
-                            terminalA = buildTerminalFromLatLon(nextState.terminalA.mode, latLon)
-                        )
-                        nextState = recalculateLink(nextState)
-                    }
-                    assignToTerminal == "B" -> {
+                if (assignToTerminal == "A" || nextState.isSideASyncedWithGps) {
+                    nextState = nextState.copy(
+                        terminalA = buildTerminalFromLatLon(nextState.terminalA.mode, latLon)
+                    )
+                    nextState = recalculateLink(nextState)
+                }
+                when (assignToTerminal) {
+                    "B" -> {
                         nextState = nextState.copy(
                             terminalB = buildTerminalFromLatLon(nextState.terminalB.mode, latLon)
                         )
                         nextState = recalculateLink(nextState)
                     }
-                    assignToTerminal == "CONVERTER" -> {
+                    "CONVERTER" -> {
                         nextState = applyGpsToConverter(nextState, latLon)
                     }
                 }
@@ -447,18 +451,22 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
                             val updatedA = buildTerminalFromLatLon(nextState.terminalA.mode, latLon)
                             nextState = nextState.copy(
                                 terminalA = updatedA,
-                                pendingGpsTarget = if (state.pendingGpsTarget == "A") null else state.pendingGpsTarget
+                                pendingGpsTarget = if (state.pendingGpsTarget == "A") null else nextState.pendingGpsTarget
                             )
                             nextState = recalculateLink(nextState)
-                        } else if (state.pendingGpsTarget == "B") {
-                            val updatedB = buildTerminalFromLatLon(nextState.terminalB.mode, latLon)
-                            nextState = nextState.copy(
-                                terminalB = updatedB,
-                                pendingGpsTarget = null
-                            )
-                            nextState = recalculateLink(nextState)
-                        } else if (state.pendingGpsTarget == "CONVERTER") {
-                            nextState = applyGpsToConverter(nextState, latLon).copy(pendingGpsTarget = null)
+                        }
+                        when (state.pendingGpsTarget) {
+                            "B" -> {
+                                val updatedB = buildTerminalFromLatLon(nextState.terminalB.mode, latLon)
+                                nextState = nextState.copy(
+                                    terminalB = updatedB,
+                                    pendingGpsTarget = null
+                                )
+                                nextState = recalculateLink(nextState)
+                            }
+                            "CONVERTER" -> {
+                                nextState = applyGpsToConverter(nextState, latLon).copy(pendingGpsTarget = null)
+                            }
                         }
                     }
                     nextState
@@ -507,7 +515,8 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
             val next = state.copy(
                 converterLatInput = latStr,
                 converterLonInput = lonStr,
-                converterError = null
+                converterError = null,
+                pendingGpsTarget = if (state.pendingGpsTarget == "CONVERTER") null else state.pendingGpsTarget
             )
             recomputeLatLonToGr(next, showMissingError = false)
         }
