@@ -30,11 +30,18 @@ jobs:
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
 
       - name: Prepare debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+              echo "Using fixed signing key from GitHub Secret DEBUG_KEYSTORE_BASE64."
+            elif [ -f debug.keystore.base64 ]; then
+              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+              echo "Using fixed signing key from debug.keystore.base64 file."
             else
+              echo "::warning::No fixed keystore found (DEBUG_KEYSTORE_BASE64 secret or debug.keystore.base64 file). Generating a temporary key; future APK updates will conflict with previous installs!"
               keytool -genkeypair -v \
                 -keystore debug.keystore \
                 -storepass android \
