@@ -127,7 +127,7 @@ internal object MapTileCache {
                 connectTimeout = 6000
                 readTimeout = 8000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "RRLocationFinder/1.3.26 (Android; Contact: rafiq.it091@gmail.com)")
+                setRequestProperty("User-Agent", "RRLocationFinder/1.4.26 (Android; Contact: rafiq.it091@gmail.com)")
             }
             when (conn.responseCode) {
                 in 200..299 -> conn.inputStream.use { it.readBytes() }
