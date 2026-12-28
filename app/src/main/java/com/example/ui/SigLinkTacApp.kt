@@ -277,6 +277,11 @@ fun SigLinkTacApp(
                 info = availableUpdate.info,
                 onDownload = {
                     AnalyticsTracker.logFeatureUsed(context, "update_download_clicked")
+                    Toast.makeText(
+                        context,
+                        context.getString(com.example.R.string.update_download_toast),
+                        Toast.LENGTH_LONG
+                    ).show()
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.info.releasePageUrl))
                     runCatching { context.startActivity(intent) }
                         .onFailure {

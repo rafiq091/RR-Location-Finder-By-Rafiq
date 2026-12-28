@@ -80,7 +80,7 @@ jobs:
           VERSION_CODE="${VERSION_CODE:-1}"
           VERSION_NAME="${VERSION_NAME:-1.0}"
           RELEASE_TITLE="RR Location Finder v${VERSION_NAME}"
-          RELEASE_NOTES="Version ${VERSION_NAME} (Build ${VERSION_CODE}) — Tap RR-Location-Finder.apk below to download and install the latest update."
+          RELEASE_NOTES="Version ${VERSION_NAME} (Build ${VERSION_CODE}) — Tap RR-Location-Finder.apk below to download. Note: If updating fails with a conflict error, please uninstall the current app first and then install this new APK. (নতুন ফাইলটি সরাসরি আপডেট না হলে, বর্তমানের অ্যাপটি ডিলিট/আনইনস্টল করে নতুন এই ফাইলটি ইনস্টল করুন।)"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest RR-Location-Finder.apk --clobber
             gh release edit latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES"

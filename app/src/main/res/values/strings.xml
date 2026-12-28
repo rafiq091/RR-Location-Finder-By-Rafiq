@@ -32,4 +32,7 @@
     <string name="update_version_transition">v%1$s  →  v%2$s</string>
     <string name="update_download_button">Download Update</string>
     <string name="update_later_button">Later</string>
+    <string name="update_uninstall_first_title">Important Install Note</string>
+    <string name="update_uninstall_first_body">If the update shows a conflict error, please uninstall the current app first, then install the new APK file.\n\n(নতুন ফাইলটি সরাসরি আপডেট না হলে, বর্তমানের অ্যাপটি ডিলিট/আনইনস্টল করে নতুন ডাউনলোড করা ফাইলটি ইনস্টল করুন।)</string>
+    <string name="update_download_toast">Uninstall old app first if needed, then install the new APK.</string>
 </resources>
