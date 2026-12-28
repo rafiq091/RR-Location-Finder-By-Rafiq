@@ -153,6 +153,14 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("compass_azimuth_text").assertIsDisplayed()
         composeTestRule.onNodeWithTag("bubble_level_canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compass_mode_auto").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compass_mode_gyro").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_gyro_set_north").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("compass_source_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compass_mode_gps").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compass_mode_mag").assertIsDisplayed()
     }
 
     @Test

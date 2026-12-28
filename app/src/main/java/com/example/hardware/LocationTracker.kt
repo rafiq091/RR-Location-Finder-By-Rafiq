@@ -36,7 +36,9 @@ sealed class LocationFixState {
         val accuracyMeters: Float?,
         val altitudeMeters: Double?,
         val provider: String,
-        val timestampMillis: Long
+        val timestampMillis: Long,
+        val speedMps: Float? = null,
+        val bearingDeg: Float? = null
     ) : LocationFixState()
     data class Error(val message: String) : LocationFixState()
 }
@@ -212,7 +214,9 @@ class LocationTracker(private val context: Context) {
         accuracyMeters = if (hasAccuracy()) accuracy else null,
         altitudeMeters = if (hasAltitude()) altitude else null,
         provider = provider ?: defaultProvider,
-        timestampMillis = time
+        timestampMillis = time,
+        speedMps = if (hasSpeed()) speed else null,
+        bearingDeg = if (hasBearing()) bearing else null
     )
 
     private fun chooseBetterLocation(newLoc: Location?, currentBest: Location?): Location? {

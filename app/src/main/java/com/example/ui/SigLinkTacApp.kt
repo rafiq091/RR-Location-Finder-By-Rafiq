@@ -351,6 +351,13 @@ private fun ActiveTabContent(
         )
         TacticalTab.COMPASS -> CompassLevelScreen(
             uiState = uiState,
+            onCompassModeChange = { mode ->
+                viewModel.setCompassMode(mode)
+                if (mode == CompassModePreference.GPS && !uiState.isTrackingGps) {
+                    onTriggerGps(null)
+                }
+            },
+            onSetGyroReference = viewModel::setGyroReferenceHeading,
             onTargetBearingInputChange = viewModel::updateTargetBearingInput,
             onToggleUnitMils = viewModel::toggleTargetBearingUnit,
             onLockBearing = { deg -> viewModel.lockTargetBearing(deg, navigateToCompass = false) },

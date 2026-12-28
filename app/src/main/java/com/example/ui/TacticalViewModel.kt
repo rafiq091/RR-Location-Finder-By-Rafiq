@@ -23,6 +23,7 @@ import com.example.geodesy.MgrsCoordinate
 import com.example.geodesy.UtmCoordinate
 import com.example.hardware.CompassReading
 import com.example.hardware.CompassSensorManager
+import com.example.hardware.CompassSource
 import com.example.hardware.LocationFixState
 import com.example.hardware.LocationTracker
 import kotlinx.coroutines.Job
@@ -49,6 +50,13 @@ enum class ConverterScreenMode {
     MENU,
     LAT_LON_TO_GR,
     GR_TO_LAT_LON
+}
+
+enum class CompassModePreference(val label: String) {
+    AUTO("AUTO"),
+    GYRO("GYRO"),
+    GPS("GPS"),
+    MAG("MAG")
 }
 
 data class TerminalUiState(
@@ -108,6 +116,11 @@ data class TacticalUiState(
     val converterResult: ConverterResultUi? = null,
     val converterError: String? = null,
     val compassReading: CompassReading = CompassReading(),
+    val compassMode: CompassModePreference = CompassModePreference.AUTO,
+    val manualGyroOffsetDeg: Double? = null,
+    val lastGpsCourseDeg: Float? = null,
+    val gpsSpeedKmh: Float = 0f,
+    val isCompassUsingGps: Boolean = false,
     val lockedTargetBearingDeg: Double? = null,
     val targetBearingInput: String = "",
     val targetBearingInMils: Boolean = false,
@@ -447,6 +460,13 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
                     )
                     if (fixState is LocationFixState.Fix) {
                         val latLon = LatLon(fixState.lat, fixState.lon)
+                        if (fixState.speedMps != null) {
+                            nextState = nextState.copy(gpsSpeedKmh = (fixState.speedMps * 3.6f).coerceAtLeast(0f))
+                        }
+                        if (fixState.bearingDeg != null && (fixState.speedMps ?: 0f) >= 0.8f) {
+                            nextState = nextState.copy(lastGpsCourseDeg = fixState.bearingDeg)
+                        }
+                        nextState = applyEffectiveCompass(nextState, nextState.compassReading)
                         if (state.isSideASyncedWithGps || state.pendingGpsTarget == "A") {
                             val updatedA = buildTerminalFromLatLon(nextState.terminalA.mode, latLon)
                             nextState = nextState.copy(
@@ -645,9 +665,10 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
                 var soundEnabled = true
 
                 _uiState.update { state ->
-                    val target = state.lockedTargetBearingDeg
-                    val aligned = if (target != null && reading.hasHardwareCompass) {
-                        abs(CompassSensorManager.shortestAngleDiff(reading.azimuthDeg.toDouble(), target)) <= 2.5
+                    val nextState = applyEffectiveCompass(state, reading)
+                    val target = nextState.lockedTargetBearingDeg
+                    val aligned = if (target != null && (reading.hasHardwareCompass || nextState.isCompassUsingGps)) {
+                        abs(CompassSensorManager.shortestAngleDiff(nextState.compassReading.azimuthDeg.toDouble(), target)) <= 2.5
                     } else {
                         false
                     }
@@ -661,16 +682,97 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
 
-                    state.copy(
-                        compassReading = reading,
-                        isTargetAligned = aligned
-                    )
+                    nextState.copy(isTargetAligned = aligned)
                 }
 
                 if (shouldTriggerFeedback) {
                     compassManager.triggerTargetLockFeedback(soundEnabled)
                 }
             }
+        }
+    }
+
+    private fun applyEffectiveCompass(state: TacticalUiState, raw: CompassReading): TacticalUiState {
+        val fix = state.locationFixState as? LocationFixState.Fix
+        val speedMps = fix?.speedMps ?: 0f
+        val gpsBearing = fix?.bearingDeg
+        val movingAutoGps = speedMps >= 1.4f && gpsBearing != null
+        val movingManualGps = speedMps >= 0.8f && gpsBearing != null
+
+        var manualOffset = state.manualGyroOffsetDeg
+        var usingGps = false
+        val effective: CompassReading = when (state.compassMode) {
+            CompassModePreference.AUTO -> when {
+                movingAutoGps -> {
+                    usingGps = true
+                    raw.copy(azimuthDeg = gpsBearing!!, activeSource = CompassSource.GPS)
+                }
+                else -> raw
+            }
+            CompassModePreference.GYRO -> {
+                if (raw.hasGyroStabilizer) {
+                    if (manualOffset == null) {
+                        manualOffset = CompassSensorManager.wrap360(raw.azimuthDeg.toDouble() - raw.rawGyroYawDeg.toDouble())
+                    }
+                    raw.copy(
+                        azimuthDeg = CompassSensorManager.wrap360(raw.rawGyroYawDeg.toDouble() + manualOffset).toFloat(),
+                        activeSource = CompassSource.GYRO
+                    )
+                } else {
+                    raw
+                }
+            }
+            CompassModePreference.GPS -> when {
+                movingManualGps -> {
+                    usingGps = true
+                    raw.copy(azimuthDeg = gpsBearing!!, activeSource = CompassSource.GPS)
+                }
+                state.lastGpsCourseDeg != null -> {
+                    usingGps = true
+                    raw.copy(azimuthDeg = state.lastGpsCourseDeg, activeSource = CompassSource.GPS)
+                }
+                else -> raw.copy(activeSource = CompassSource.GPS)
+            }
+            CompassModePreference.MAG -> {
+                raw.copy(
+                    azimuthDeg = if (raw.rawMagneticAzimuthDeg != 0f || raw.hasHardwareCompass) raw.rawMagneticAzimuthDeg else raw.azimuthDeg,
+                    activeSource = CompassSource.MAG
+                )
+            }
+        }
+        return state.copy(
+            compassReading = effective,
+            manualGyroOffsetDeg = manualOffset,
+            isCompassUsingGps = usingGps
+        )
+    }
+
+    fun setCompassMode(mode: CompassModePreference) {
+        AnalyticsTracker.logFeatureUsed(getApplication(), "compass_mode_${mode.name.lowercase(Locale.US)}")
+        _uiState.update { state ->
+            val resetOffset = if (mode == CompassModePreference.GYRO) {
+                if (state.compassReading.hasGyroStabilizer) {
+                    CompassSensorManager.wrap360(
+                        state.compassReading.azimuthDeg.toDouble() - state.compassReading.rawGyroYawDeg.toDouble()
+                    )
+                } else null
+            } else {
+                null
+            }
+            val updated = state.copy(compassMode = mode, manualGyroOffsetDeg = resetOffset)
+            applyEffectiveCompass(updated, updated.compassReading)
+        }
+    }
+
+    fun setGyroReferenceHeading(knownHeadingDeg: Double) {
+        _uiState.update { state ->
+            val norm = CompassSensorManager.wrap360(knownHeadingDeg)
+            val newOffset = CompassSensorManager.wrap360(norm - state.compassReading.rawGyroYawDeg.toDouble())
+            val updated = state.copy(
+                compassMode = CompassModePreference.GYRO,
+                manualGyroOffsetDeg = newOffset
+            )
+            applyEffectiveCompass(updated, updated.compassReading.copy(azimuthDeg = norm.toFloat()))
         }
     }
 

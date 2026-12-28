@@ -53,8 +53,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.geodesy.GeodesyEngine
 import com.example.hardware.CompassSensorManager
+import com.example.hardware.CompassSource
+import com.example.ui.CompassModePreference
 import com.example.ui.TacticalUiState
 import com.example.ui.components.TacticalPanelCard
 import com.example.ui.theme.TacticalAmber
@@ -76,6 +82,8 @@ import kotlin.math.sin
 @Composable
 fun CompassLevelScreen(
     uiState: TacticalUiState,
+    onCompassModeChange: (CompassModePreference) -> Unit,
+    onSetGyroReference: (Double) -> Unit,
     onTargetBearingInputChange: (String) -> Unit,
     onToggleUnitMils: (Boolean) -> Unit,
     onLockBearing: (Double?) -> Unit,
@@ -87,47 +95,79 @@ fun CompassLevelScreen(
     val mils = GeodesyEngine.degreesToMils(azimuth)
     val cardinal = GeodesyEngine.cardinalDirection(azimuth)
     val magStrength = reading.magneticFieldMicroTesla
-    val abnormalMag = magStrength > 0f && (magStrength < 22f || magStrength > 68f)
-    val showCalibrationWarning = !reading.hasHardwareCompass || reading.accuracyStatus.needsCalibration || abnormalMag
+    val isInterference = reading.magneticInterference || (magStrength > 0f && (magStrength < 22f || magStrength > 65f))
+    val showCalibrationWarning = uiState.compassMode == CompassModePreference.MAG &&
+        (!reading.hasHardwareCompass || reading.accuracyStatus.needsCalibration || isInterference) ||
+        (uiState.compassMode == CompassModePreference.AUTO && (!reading.hasHardwareCompass || isInterference))
+
+    val sourceBadgeText = when (reading.activeSource) {
+        CompassSource.GPS -> if (uiState.gpsSpeedKmh >= 3f) {
+            String.format(Locale.US, "GPS %.0f km/h", uiState.gpsSpeedKmh)
+        } else {
+            "GPS COURSE"
+        }
+        CompassSource.GYRO -> "GYRO SAFE"
+        CompassSource.GYRO_HOLD -> "GYRO HOLD"
+        CompassSource.MAG -> if (magStrength > 0f) {
+            String.format(Locale.US, "%.0f µT • MAG", magStrength)
+        } else {
+            "MAGNETIC"
+        }
+    }
+    val sourceBadgeColor = when (reading.activeSource) {
+        CompassSource.GPS -> TacticalCyan
+        CompassSource.GYRO -> TacticalEmerald
+        CompassSource.GYRO_HOLD -> TacticalAmber
+        CompassSource.MAG -> if (isInterference) TacticalRed else TacticalEmerald
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (showCalibrationWarning) {
             item {
                 Surface(
-                    color = TacticalAmber.copy(alpha = 0.16f),
+                    color = TacticalAmber.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = TacticalAmber)
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = TacticalAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (!reading.hasHardwareCompass) {
-                                    "NO MAGNETOMETER DETECTED"
-                                } else if (abnormalMag) {
-                                    "MAGNETIC INTERFERENCE (${String.format(Locale.US, "%.0f µT", magStrength)})"
-                                } else {
-                                    reading.accuracyStatus.label
+                                text = when {
+                                    !reading.hasHardwareCompass -> "NO MAGNETOMETER DETECTED"
+                                    reading.activeSource == CompassSource.GYRO_HOLD ->
+                                        "IRON DETECTED (${String.format(Locale.US, "%.0f µT", magStrength)}) — GYRO HOLD ON"
+                                    isInterference ->
+                                        "MAGNETIC INTERFERENCE (${String.format(Locale.US, "%.0f µT", magStrength)})"
+                                    else -> reading.accuracyStatus.label
                                 },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TacticalAmber
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TacticalAmber,
+                                maxLines = 1
                             )
                             Text(
-                                text = if (!reading.hasHardwareCompass) {
-                                    "This device lacks a hardware compass sensor; manual azimuth reference remains available."
-                                } else {
-                                    "Move phone in a figure-8 pattern away from radios, vehicles, or steel masts."
+                                text = when {
+                                    !reading.hasHardwareCompass -> "Use GPS mode while moving or manual bearing."
+                                    reading.activeSource == CompassSource.GYRO_HOLD ->
+                                        "Using gyro to ignore iron/car interference. Move outdoors to re-sync."
+                                    else -> "Switch to GYRO (iron-safe) or GPS (moving vehicle)."
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -136,27 +176,99 @@ fun CompassLevelScreen(
             }
         }
 
-        // 360° Tactical Compass Dial Card with Integrated Corner Bubble Level
+        // 360° Tactical Compass Dial Card with Mode Switcher & Corner Bubble Level
         item {
             val isLevel = abs(reading.pitchDeg) <= 1.5f && abs(reading.rollDeg) <= 1.5f
             val dialBorder = if (uiState.isTargetAligned) TacticalEmerald else TacticalSlate700
             TacticalPanelCard(
                 containerColor = TacticalSlate950,
                 borderColor = dialBorder,
-                contentPadding = PaddingValues(12.dp)
+                contentPadding = PaddingValues(10.dp)
             ) {
+                // Compact 4-way Mode Switcher (AUTO | GYRO | GPS | MAG)
+                Surface(
+                    color = TacticalSlate800,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, TacticalSlate700),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        CompassModePreference.entries.forEach { mode ->
+                            val selected = uiState.compassMode == mode
+                            val activeColor = when (mode) {
+                                CompassModePreference.AUTO -> TacticalEmerald
+                                CompassModePreference.GYRO -> TacticalAmber
+                                CompassModePreference.GPS -> TacticalCyan
+                                CompassModePreference.MAG -> TacticalWhite
+                            }
+                            Surface(
+                                color = if (selected) activeColor.copy(alpha = 0.22f) else Color.Transparent,
+                                shape = RoundedCornerShape(7.dp),
+                                border = if (selected) BorderStroke(1.dp, activeColor.copy(alpha = 0.85f)) else null,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onCompassModeChange(mode) }
+                                    .testTag("compass_mode_${mode.name.lowercase(Locale.US)}")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = if (selected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "AZIMUTH",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "AZIMUTH",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                color = sourceBadgeColor.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, sourceBadgeColor.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = sourceBadgeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = sourceBadgeColor,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        .testTag("compass_source_badge")
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = String.format(Locale.US, "%03.0f°", azimuth),
                                 style = MaterialTheme.typography.displayLarge,
@@ -186,7 +298,7 @@ fun CompassLevelScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // Compass Rose Canvas with Small Bubble Level at Bottom-Right Corner
                 Box(
@@ -242,9 +354,70 @@ fun CompassLevelScreen(
                     }
                 }
 
+                // Contextual quick controls for GYRO (iron-safe) and GPS (vehicle) modes
+                if (uiState.compassMode == CompassModePreference.GYRO) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSetGyroReference(0.0) },
+                            border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.7f)),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_gyro_set_north")
+                        ) {
+                            Icon(Icons.Default.MyLocation, contentDescription = null, tint = TacticalAmber, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Set Facing = N (0°)", style = MaterialTheme.typography.labelSmall, color = TacticalAmber, maxLines = 1)
+                        }
+                        val refBearing = uiState.lockedTargetBearingDeg ?: uiState.linkResult?.forwardBearingDeg
+                        if (refBearing != null) {
+                            OutlinedButton(
+                                onClick = { onSetGyroReference(refBearing) },
+                                border = BorderStroke(1.dp, TacticalEmerald.copy(alpha = 0.7f)),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("btn_gyro_set_link")
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "Set = %.0f°", refBearing),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TacticalEmerald,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                } else if (uiState.compassMode == CompassModePreference.GPS && !uiState.isCompassUsingGps) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = TacticalCyan.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.GpsFixed, contentDescription = null, tint = TacticalCyan, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = "Move 5–10m in vehicle/outdoors to lock iron-free GPS course",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TacticalCyan
+                            )
+                        }
+                    }
+                }
+
                 // Target alignment guidance pill
                 uiState.lockedTargetBearingDeg?.let { targetDeg ->
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     val diff = CompassSensorManager.shortestAngleDiff(azimuth, targetDeg)
                     val statusColor = if (uiState.isTargetAligned) TacticalEmerald else TacticalAmber
                     val guidanceText = when {
