@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.siglinktac.k7m2xp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "1.4.26"
+    versionCode = 6
+    versionName = "1.5.26"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

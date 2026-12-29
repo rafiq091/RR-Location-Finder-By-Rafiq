@@ -34,14 +34,29 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
+            KEYSTORE_READY=0
             if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
-              echo "Using fixed signing key from GitHub Secret DEBUG_KEYSTORE_BASE64."
-            elif [ -f debug.keystore.base64 ]; then
-              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
-              echo "Using fixed signing key from debug.keystore.base64 file."
-            else
-              echo "::warning::No fixed keystore found (DEBUG_KEYSTORE_BASE64 secret or debug.keystore.base64 file). Generating a temporary key; future APK updates will conflict with previous installs!"
+              if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore 2>/dev/null && \
+                 keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+                echo "Using fixed signing key from GitHub Secret DEBUG_KEYSTORE_BASE64."
+                KEYSTORE_READY=1
+              else
+                echo "::warning::DEBUG_KEYSTORE_BASE64 secret is invalid or corrupted. Falling back to a temporary key."
+                rm -f debug.keystore
+              fi
+            fi
+            if [ "$KEYSTORE_READY" -eq 0 ] && [ -f debug.keystore.base64 ]; then
+              if tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null && \
+                 keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+                echo "Using fixed signing key from debug.keystore.base64 file."
+                KEYSTORE_READY=1
+              else
+                echo "::warning::debug.keystore.base64 file is invalid or corrupted. Falling back to a temporary key."
+                rm -f debug.keystore
+              fi
+            fi
+            if [ "$KEYSTORE_READY" -eq 0 ]; then
+              echo "::warning::No valid fixed keystore found. Generating a temporary key; users may need to uninstall the old app before installing."
               keytool -genkeypair -v \
                 -keystore debug.keystore \
                 -storepass android \
